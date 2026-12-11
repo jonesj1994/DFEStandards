@@ -25,7 +25,7 @@
   const PRIORITY_ORDER = { Critical: 0, High: 1, "": 2, Normal: 3 };
   // Other registers' hidden sheets, so their files get a clear message
   const OTHER_REGISTERS = [
-    ["_software_register", "Software Register", "register.html"],
+    ["_software_register", "Software Register", "Softwareregister.html"],
     ["_hardware_register", "Hardware and Asset Register", "hardware.html"],
     ["_accounts_register", "User Accounts and Access Privileges Register", "accounts.html"],
     ["_incident_log", "Cyber Incident and Breach Log", "the home page"]
@@ -363,7 +363,7 @@
         <li><a href="dfe.html">DfE standards tracker</a>: ${link("dfe-backup")} (cyber-6), ${link("dfe-continuity")} (leadership-3) and ${link("dfe-cloud-backup")} (cloud-5).</li>
         <li><a href="ce.html">Cyber Essentials tracker</a>: backups are recommended but not assessed (rec-1).</li>
         <li>Risk Protection Arrangement (RPA) members: ${link("rpa-cyber")}. The backup condition is the DfE "3 copies, 2 devices, 1 off-site" rule, and you must be able to show you meet it when you claim.</li>
-        <li><a href="register.html">Software register</a>: use the same system names so the two registers match.</li>
+        <li><a href="Softwareregister.html">Software register</a>: use the same system names so the two registers match.</li>
       </ul>
     </div>`;
   }
@@ -758,10 +758,10 @@
       </div>
       <h2>Add from your software register</h2>
       <div class="card card-body">
-        ${sw.length ? `<p style="margin-top:0">Systems from your <a href="register.html">software register</a> that usually hold school data (MIS, safeguarding, finance, email and learning platforms). They are added with the same name so the registers match.</p>
+        ${sw.length ? `<p style="margin-top:0">Systems from your <a href="Softwareregister.html">software register</a> that usually hold school data (MIS, safeguarding, finance, email and learning platforms). They are added with the same name so the registers match.</p>
           <ul class="bk-starters">${swRows}</ul>
           <button type="button" class="btn btn-primary" id="btn-sw-add">Add selected</button>`
-          : `<p style="margin:0" class="bk-muted">Nothing to add: your <a href="register.html">software register</a> in this browser has no MIS, safeguarding, finance, email or learning platform entries.</p>`}
+          : `<p style="margin:0" class="bk-muted">Nothing to add: your <a href="Softwareregister.html">software register</a> in this browser has no MIS, safeguarding, finance, email or learning platform entries.</p>`}
       </div>
       <h2>Import a list from CSV</h2>
       <div class="card card-body">

@@ -10,7 +10,7 @@
 
   // id -> page, so a page can tell whether it is a preview
   const PAGES = {
-    dfe: "dfe.html", ce: "ce.html", trust: "trust.html", register: "register.html",
+    dfe: "dfe.html", ce: "ce.html", trust: "trust.html", register: "softwareregister.html",
     hardware: "hardware.html", accounts: "accounts.html", backup: "backup.html", incidents: "incidents.html"
   };
 
