@@ -995,6 +995,9 @@
     const t = today || isoToday();
     const o = options || {};
     const cycle = Number.isInteger(+o.cycleYears) && +o.cycleYears >= CYCLE_MIN && +o.cycleYears <= CYCLE_MAX ? +o.cycleYears : CYCLE_DEFAULT;
+    const validCycle = v => Number.isInteger(+v) && v !== "" && v !== null && +v >= CYCLE_MIN && +v <= CYCLE_MAX;
+    const typeCycles = {};
+    Object.keys(o.typeCycles || {}).forEach(k => { if (TYPES.includes(k) && validCycle(o.typeCycles[k])) typeCycles[k] = +o.typeCycles[k]; });
     const startMonth = +o.yearStartMonth === 4 ? 4 : 9;
     const items = (state && state.items) || [];
     const dups = duplicates(items);
@@ -1029,14 +1032,15 @@
       if (e.supported === "No") cands.push({ basis: "unsupported", date: t });
       else if (validDate(e.supportEnd)) cands.push({ basis: "support", date: e.supportEnd });
       if (e.ownership === OWN_LEASED && validDate(e.leaseEnd)) cands.push({ basis: "lease", date: e.leaseEnd });
-      const cycleDue = start ? addMonths(start, cycle * 12) : "";
+      const eCycle = typeCycles[e.type] || cycle;
+      const cycleDue = start ? addMonths(start, eCycle * 12) : "";
       if (cycleDue) cands.push({ basis: "cycle", date: cycleDue });
       const r = evaluate(e, t, dups);
       if (!cands.length) { unscheduled.push({ e, rag: r.rag, reasons: r.reasons }); return; }
       let pick = cands[0];
       cands.forEach(c => { if (c.date < pick.date) pick = c; });
       const cost = parseCost(e.purchaseCost);
-      const it = { e, start, cycleDue, due: pick.date, basis: pick.basis, noStart: !start, ageMonths: start ? monthsBetween(start, t) : null, cost, rag: r.rag, reasons: r.reasons };
+      const it = { e, cycle: eCycle, start, cycleDue, due: pick.date, basis: pick.basis, noStart: !start, ageMonths: start ? monthsBetween(start, t) : null, cost, rag: r.rag, reasons: r.reasons };
       const b = bucketOf(it.due, it.basis);
       it.bucket = b.key;
       b.items.push(it);
@@ -1060,7 +1064,7 @@
     const aged = planned.filter(it => it.ageMonths != null);
     const excludedTotal = Object.keys(excluded).reduce((n, k) => n + excluded[k], 0);
     return {
-      today: t, cycleYears: cycle, yearStartMonth: startMonth, currentYear: cur, currentLabel: yearLabel(cur),
+      today: t, cycleYears: cycle, typeCycles, yearStartMonth: startMonth, currentYear: cur, currentLabel: yearLabel(cur),
       buckets, types, planned, unscheduled, excluded, excludedTotal,
       total: items.length,
       averageAgeMonths: aged.length ? Math.round(aged.reduce((n, it) => n + it.ageMonths, 0) / aged.length) : 0,
