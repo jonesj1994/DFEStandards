@@ -25,7 +25,7 @@
   const RAG_SUB = { Red: "need action now", Amber: "need attention soon", Green: "no issues found", Closed: "disposed of or lost, all recorded" };
   const VIEW_TITLES = {
     dashboard: "Hardware and Asset Register", list: "Asset list", edit: "Edit asset", quick: "Quick add and CSV import",
-    school: "School details", guide: "Field guide and rules"
+    school: "School details", guide: "Field guide and rules", fill: "Fill in numbers and serials"
   };
   // Dashboard "needs attention" lists: [title, reason codes]
   const ATTENTION = [
@@ -47,7 +47,14 @@
     ["assetTag", "Asset number"], ["type", "Type"], ["makeModel", "Make and model"], ["where", "Where or who"],
     ["osText", "OS or firmware"], ["supportEnd", "Support ends"], ["status", "Status"], ["rag", "Check"]
   ];
-  const BLANK_FILTERS = Object.freeze({ q: "", type: "", status: "", site: "", ownership: "", rag: "" });
+  const BLANK_FILTERS = Object.freeze({ q: "", type: "", status: "", site: "", ownership: "", rag: "", incomplete: false });
+  // Checks that mean "a detail has not been filled in yet" (as opposed to a real problem)
+  const INCOMPLETE_CODES = ["no-identity", "no-location", "no-support-date", "encryption-unknown", "malware-unknown",
+    "screen-lock-unknown", "firewall-unknown", "admin-unknown", "not-managed", "updates-unknown"];
+  // Quick add: details shared by every device added in one go
+  const SHARED_FIELDS = ["assignment", "ownership", "condition", "purchaseDate", "supplier", "warrantyEnd"];
+  const MAX_FILL_ROWS = 300;
+  const NUM_PAD = 4;
 
   let reg = HM.emptyState();
   let view = "dashboard";
@@ -56,6 +63,10 @@
   let sort = { key: "assetTag", dir: 1 };
   let saveTimer = null;
   let profileConflict = null;
+  let selected = new Set();           // asset ids ticked in the list
+  let showWhy = false;                // "Why" links on the edit form
+  let navOrder = [];                  // asset ids, in the order the edit page's Previous / Next follow
+  let fillMissingOnly = true;         // fill-in view: only assets missing a number or serial
 
   const $ = id => document.getElementById(id);
 
@@ -84,6 +95,7 @@
   const fmt = iso => HM.formatDate(iso) || "";
   const findItem = id => reg.items.find(e => e.id === id);
   const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const trimmed = v => String(v == null ? "" : v).trim();
   const makeModel = e => [e.make, e.model].map(x => String(x || "").trim()).filter(Boolean).join(" ");
   const where = e => [e.site, e.room, e.assignedTo].map(x => String(x || "").trim()).filter(Boolean).join(", ");
   const osText = e => [e.os, e.osVersion].map(x => String(x || "").trim()).filter(Boolean).join(" ");
@@ -193,6 +205,7 @@
   // ── Routing ────────────────────────────────────────────────────────────────
   function navigate(v, id) {
     leaveEdit();
+    selected.clear();             // a selection never carries over to another page, so a bulk change or delete can't reach rows that are out of sight
     if (v === "add") {
       if (reg.items.length >= HM.MAX_ITEMS) { toast(`The register holds up to ${HM.MAX_ITEMS} assets.`); v = "list"; }
       else {
@@ -200,6 +213,11 @@
         reg.items.push(e);
         v = "edit"; id = e.id;
       }
+    }
+    if (v === "edit" && (view !== "edit" || !navOrder.includes(id))) {
+      // Previous / Next follow the list as it was when this asset was opened
+      navOrder = shownRows().map(x => x.e.id);
+      if (!navOrder.includes(id)) navOrder.push(id);
     }
     view = v;
     editId = v === "edit" ? id : null;
@@ -229,12 +247,12 @@
   }
 
   function render() {
-    const views = { dashboard: viewDashboard, list: viewList, edit: viewEdit, quick: viewQuick, school: viewSchool, guide: viewGuide };
+    const views = { dashboard: viewDashboard, list: viewList, edit: viewEdit, quick: viewQuick, school: viewSchool, guide: viewGuide, fill: viewFill };
     $("content").innerHTML = (views[view] || viewDashboard)();
     $("topbar-title").textContent = VIEW_TITLES[view] || INFO_TITLE;
     document.title = (VIEW_TITLES[view] && view !== "dashboard" ? VIEW_TITLES[view] + " – " : "") + INFO_TITLE;
     $("sidebar-nav").querySelectorAll("a[data-view]").forEach(a => {
-      const on = a.dataset.view === view || (view === "edit" && a.dataset.view === "list");
+      const on = a.dataset.view === view || ((view === "edit" || view === "fill") && a.dataset.view === "list");
       a.classList.toggle("active", on);
       if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     });
@@ -366,6 +384,7 @@
       <div class="hw-actions">
         <a href="#" class="btn btn-primary btn-sm" data-view="add">&#43; Add an asset</a>
         <a href="#" class="btn btn-secondary btn-sm" data-view="quick">Quick add</a>
+        <a href="#" class="btn btn-secondary btn-sm" data-view="fill">Fill in numbers and serials</a>
         <button type="button" class="btn btn-secondary btn-sm" id="btn-mark-checked">Mark the assets shown as checked today</button>
       </div>
       <div class="hw-filters" role="search">
@@ -383,11 +402,42 @@
         <div class="form-field"><label for="f-rag">Check</label>
           <select id="f-rag" data-filter="rag">${opt(RAG_LIST, filters.rag, "All results")}</select></div>
       </div>
+      <label class="hw-check hw-incomplete"><input type="checkbox" id="f-incomplete" ${filters.incomplete ? "checked" : ""} /> Only assets with details still to fill in <span class="hw-muted">(no asset number, location or support date, or security answers not given)</span></label>
       <p class="hw-muted" id="list-count" role="status" aria-live="polite"></p>
+      <div class="card card-body hw-bulk" id="bulk-bar" hidden>
+        <p class="hw-bulk-count" id="bulk-count" role="status" aria-live="polite"></p>
+        <div class="hw-bulk-row">
+          <div class="form-field"><label for="bulk-field">Set this for them all</label>
+            <select id="bulk-field">${bulkFieldOptions()}</select></div>
+          <div class="form-field" id="bulk-value-wrap"></div>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-bulk-apply">Apply to selected</button>
+          <button type="button" class="btn btn-danger btn-sm" id="btn-bulk-delete">Delete selected</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-bulk-clear">Clear selection</button>
+        </div>
+      </div>
       <div class="card hw-table-wrap" id="list-table"></div>
     </div>`;
   }
 
+  // Fields that can be set on many assets at once: text, date and choice fields
+  // (not asset or serial numbers, which are one per device, and not notes)
+  const bulkFields = () => HM.FIELDS.filter(f => (f.type === "text" || f.type === "date" || f.type === "select") && f.key !== "assetTag" && f.key !== "serialNumber");
+  function bulkFieldOptions() {
+    return HM.GROUPS.map(g => {
+      const ok = new Set(bulkFields().map(f => f.key));
+      const list = g.fields.filter(f => ok.has(f.key));
+      return list.length ? `<optgroup label="${esc(g.title)}">${list.map(f => `<option value="${esc(f.key)}">${esc(f.label)}</option>`).join("")}</optgroup>` : "";
+    }).join("");
+  }
+  function bulkValueInput(key) {
+    const f = HM.FIELD_BY_KEY.get(key);
+    if (!f) return "";
+    const label = `<label for="bulk-value">${esc(f.label)}</label>`;
+    if (f.type === "select") return `${label}<select id="bulk-value">${f.options.map(o => `<option value="${esc(o)}">${esc(o)}</option>`).join("")}</select>`;
+    return `${label}<input id="bulk-value" type="${f.type === "date" ? "date" : "text"}" autocomplete="off" />`;
+  }
+
+  const isIncomplete = r => r.reasons.some(x => INCOMPLETE_CODES.includes(x.code));
   function filteredRows() {
     const t = today();
     const q = filters.q.trim().toLowerCase();
@@ -397,10 +447,11 @@
       (!filters.status || e.status === filters.status) &&
       (!filters.site || String(e.site || "").trim() === filters.site) &&
       (!filters.ownership || e.ownership === filters.ownership) &&
-      (!filters.rag || r.rag === filters.rag));
+      (!filters.rag || r.rag === filters.rag) &&
+      (!filters.incomplete || isIncomplete(r)));
   }
-
-  function renderListTable() {
+  // The rows the list shows, in the order it shows them (also used for Previous / Next on the edit page)
+  function shownRows() {
     const rows = filteredRows();
     const key = sort.key;
     rows.sort((a, b) => {
@@ -412,31 +463,110 @@
       if (y === "" && x !== "") return -1;
       return (x < y ? -1 : x > y ? 1 : 0) * sort.dir || displayName(a.e).localeCompare(displayName(b.e));
     });
+    return rows;
+  }
+
+  function renderListTable() {
+    const rows = shownRows();
     $("list-count").textContent = `Showing ${rows.length} of ${plural(reg.items.length, "asset")}.`;
-    const head = LIST_COLS.map(([k, label]) => {
+    const head = `<th scope="col" class="hw-selcol"><input type="checkbox" id="sel-all" aria-label="Select all ${rows.length} assets shown" /></th>` +
+      LIST_COLS.map(([k, label]) => {
       const s = sort.key === k ? (sort.dir > 0 ? "ascending" : "descending") : "none";
       const arrow = s === "ascending" ? "&#9650;" : s === "descending" ? "&#9660;" : "";
       return `<th scope="col" aria-sort="${s}"><button type="button" class="hw-sort" data-sort="${k}">${esc(label)} <span aria-hidden="true">${arrow}</span></button></th>`;
-    }).join("") + `<th scope="col">Actions</th>`;
-    const body = rows.map(({ e, r }) => `<tr>
-      <td><a href="#" data-edit="${esc(e.id)}">${esc(String(e.assetTag || "").trim() || "No number")}</a>${e.serialNumber ? `<span class="hw-sub">S/N ${esc(e.serialNumber)}</span>` : ""}</td>
-      <td>${esc(e.type)}</td><td>${esc(makeModel(e))}</td><td>${esc(where(e))}</td><td>${esc(osText(e))}</td>
-      <td class="hw-nowrap">${esc(fmt(e.supportEnd))}</td><td>${esc(e.status)}</td>
+    }).join("") + `<th scope="col"><span class="visually-hidden">Edit</span></th>`;
+    const body = rows.map(({ e, r }) => {
+      const tag = trimmed(e.assetTag);
+      const label = tag ? esc(tag) : e.serialNumber ? `S/N ${esc(e.serialNumber)}` : '<span class="hw-none">No number yet</span>';
+      return `<tr>
+      <td class="hw-selcol"><input type="checkbox" data-select="${esc(e.id)}" ${selected.has(e.id) ? "checked" : ""} aria-label="Select ${esc(displayName(e))}" /></td>
+      <td><a href="#" data-edit="${esc(e.id)}">${label}</a>${tag && e.serialNumber ? `<span class="hw-sub">S/N ${esc(e.serialNumber)}</span>` : ""}</td>
+      <td class="hw-nowrap">${esc(e.type)}</td><td>${esc(makeModel(e))}</td><td>${esc(where(e))}</td><td>${esc(osText(e))}</td>
+      <td class="hw-nowrap">${esc(fmt(e.supportEnd))}</td><td class="hw-nowrap">${esc(e.status)}</td>
       <td>${ragPill(r.rag)}${r.reasons.length ? `<span class="hw-reason-count">${plural(r.reasons.length, "issue")}</span>` : ""}</td>
-      <td class="hw-row-actions">
-        <button type="button" class="btn btn-secondary btn-sm" data-edit="${esc(e.id)}" aria-label="Edit ${esc(displayName(e))}">Edit</button>
-        <button type="button" class="btn btn-secondary btn-sm" data-duplicate="${esc(e.id)}" aria-label="Duplicate ${esc(displayName(e))}">Duplicate</button>
-        <button type="button" class="btn btn-danger btn-sm" data-delete="${esc(e.id)}" aria-label="Delete ${esc(displayName(e))}">Delete</button>
-      </td></tr>`).join("");
+      <td class="hw-row-actions"><button type="button" class="btn btn-secondary btn-sm" data-edit="${esc(e.id)}" aria-label="Edit ${esc(displayName(e))}">Edit</button></td></tr>`;
+    }).join("");
     $("list-table").innerHTML = `<table class="summary-table hw-table"><thead><tr>${head}</tr></thead>
-      <tbody>${body || `<tr><td colspan="${LIST_COLS.length + 1}">${reg.items.length ? "No assets match these filters." : "No assets recorded yet."}</td></tr>`}</tbody></table>`;
+      <tbody>${body || `<tr><td colspan="${LIST_COLS.length + 2}">${reg.items.length ? "No assets match these filters." : "No assets recorded yet."}</td></tr>`}</tbody></table>`;
     $("list-table").querySelectorAll("[data-sort]").forEach(b => b.addEventListener("click", () => {
       sort = sort.key === b.dataset.sort ? { key: sort.key, dir: -sort.dir } : { key: b.dataset.sort, dir: 1 };
       renderListTable();
       const again = $("list-table").querySelector(`[data-sort="${b.dataset.sort}"]`);
       if (again) again.focus();
     }));
+    const shownIds = rows.map(x => x.e.id);
+    const all = $("sel-all");
+    const sync = () => {
+      const n = shownIds.filter(id => selected.has(id)).length;
+      all.checked = shownIds.length > 0 && n === shownIds.length;
+      all.indeterminate = n > 0 && n < shownIds.length;
+      updateBulkBar(shownIds);
+    };
+    all.addEventListener("change", () => {
+      shownIds.forEach(id => { if (all.checked) selected.add(id); else selected.delete(id); });
+      $("list-table").querySelectorAll("[data-select]").forEach(cb => { cb.checked = all.checked; });
+      sync();
+    });
+    $("list-table").querySelectorAll("[data-select]").forEach(cb => cb.addEventListener("change", () => {
+      if (cb.checked) selected.add(cb.dataset.select); else selected.delete(cb.dataset.select);
+      sync();
+    }));
+    sync();
     bindRowActions($("list-table"));
+  }
+
+  // Only the selected assets that are shown count, so a filter can never
+  // make a bulk change reach assets the person can't see
+  const selectedShown = () => shownRows().map(x => x.e).filter(e => selected.has(e.id));
+  function updateBulkBar(shownIds) {
+    const bar = $("bulk-bar");
+    if (!bar) return;
+    const n = (shownIds || shownRows().map(x => x.e.id)).filter(id => selected.has(id)).length;
+    bar.hidden = !n;
+    $("bulk-count").textContent = n ? `${plural(n, "asset")} selected.` : "";
+  }
+
+  async function bulkApply() {
+    const targets = selectedShown();
+    const key = $("bulk-field").value;
+    const f = HM.FIELD_BY_KEY.get(key);
+    const input = $("bulk-value");
+    if (!f || !input || !targets.length) return;
+    const raw = String(input.value || "").trim();
+    if (!raw) { toast(`Enter a value for "${f.label}" first.`); input.focus(); return; }
+    const probe = HM.sanitiseEntry({ [key]: raw })[key];
+    if (!probe) { toast(f.type === "date" ? "Enter a valid date." : "That value is not one of the choices."); return; }
+    // Questions that don't apply to a device (for example "Storage encrypted?" on a switch) are skipped
+    const applies = targets.filter(e => !f.showIf || f.showIf(e));
+    const skipped = targets.length - applies.length;
+    if (!applies.length) { toast(`"${f.label}" doesn't apply to any of the ${plural(targets.length, "asset")} selected.`); return; }
+    const shownValue = f.type === "date" ? fmt(probe) : probe;
+    const choice = await ask(`Set "${f.label}" for ${plural(applies.length, "asset")}?`, [
+      `"${f.label}" will be set to "${shownValue}" on ${plural(applies.length, "asset")}, replacing any answer already there.`,
+      skipped ? `${plural(skipped, "selected asset")} will be left alone because the question doesn't apply to them.` : "Only do this if it is true for every one of them.",
+      f.basis === "required" && f.type === "select" ? "This is an answer the register checks. Only choose it if you know it is right for each device." : ""
+    ].filter(Boolean), [["Apply", "ok", "btn-primary"], ["Cancel", "cancel"]]);
+    if (choice !== "ok") return;
+    applies.forEach(e => setField(e, key, raw));
+    saveNow();
+    renderListTable();
+    toast(`Updated ${plural(applies.length, "asset")}.${skipped ? ` ${skipped} skipped.` : ""}`);
+  }
+
+  async function bulkDelete() {
+    const targets = selectedShown();
+    if (!targets.length) return;
+    const choice = await ask(`Delete ${plural(targets.length, "asset")}?`, [
+      `${plural(targets.length, "selected asset")} will be removed from the register. This cannot be undone.`,
+      "If a device has been disposed of, lost or stolen, set its status instead, so the register keeps a record of what happened to it."
+    ], [["Delete", "delete", "btn-danger"], ["Cancel", "cancel"]]);
+    if (choice !== "delete") return;
+    const ids = new Set(targets.map(e => e.id));
+    reg.items = reg.items.filter(e => !ids.has(e.id));
+    ids.forEach(id => selected.delete(id));
+    saveNow();
+    renderListTable();
+    toast(`Deleted ${plural(ids.size, "asset")}.`);
   }
 
   async function markShownChecked() {
@@ -452,6 +582,35 @@
     saveNow();
     renderListTable();
     toast(`${plural(rows.length, "asset")} marked as checked today.`);
+  }
+
+  // ── Fill in numbers and serials ───────────────────────────────────────────
+  // One compact table for typing in the details that are different for every
+  // device, working through the assets shown in the list. Enter moves down a
+  // column, so a barcode scanner can be used.
+  const FILL_COLS = [["assetTag", "Asset number"], ["serialNumber", "Serial number"], ["room", "Room"]];
+  function fillRows() {
+    let rows = shownRows().filter(({ e }) => e.status !== HM.ST_DISPOSED && e.status !== HM.ST_LOST);
+    if (fillMissingOnly) rows = rows.filter(({ e }) => !trimmed(e.assetTag) || !trimmed(e.serialNumber));
+    return rows;
+  }
+  function viewFill() {
+    const all = fillRows();
+    const rows = all.slice(0, MAX_FILL_ROWS);
+    const body = rows.map(({ e }) => `<tr>
+      <th scope="row" class="hw-fill-what">${esc(e.type || "Asset")}<span class="hw-sub">${esc(makeModel(e)) || "&nbsp;"}</span></th>
+      ${FILL_COLS.map(([k, label]) => `<td><input type="text" data-fill="${k}" data-id="${esc(e.id)}" value="${esc(e[k])}" aria-label="${esc(label)}: ${esc(displayName(e))}" autocomplete="off" />${k === "serialNumber" ? '<span class="hw-dup" data-dup hidden>Already used by another asset</span>' : ""}</td>`).join("")}
+      <td class="hw-row-actions"><a href="#" class="btn btn-secondary btn-sm" data-edit="${esc(e.id)}" aria-label="Open ${esc(displayName(e))}">Open</a></td>
+    </tr>`).join("");
+    return `<div class="hw-page hw-wide">
+      <p><a href="#" data-view="list">&#8592; Back to the asset list</a></p>
+      <h2>Fill in numbers and serials</h2>
+      <p class="hw-muted">Type each device's asset number, serial number and room. Changes save as you type. Press <strong>Enter</strong> to move down to the next row, which also works with a barcode scanner. The assets shown follow the filters on the asset list.</p>
+      <label class="hw-check"><input type="checkbox" id="fill-missing" ${fillMissingOnly ? "checked" : ""} /> Only assets still missing an asset number or serial number</label>
+      <p class="hw-muted" role="status" aria-live="polite">${all.length ? `${plural(all.length, "asset")}${all.length > rows.length ? `, showing the first ${rows.length}. Use the filters on the asset list to narrow it down` : ""}.` : ""}</p>
+      ${rows.length ? `<div class="card hw-table-wrap"><table class="summary-table hw-fill-table"><thead><tr><th scope="col">Device</th>${FILL_COLS.map(([, l]) => `<th scope="col">${esc(l)}</th>`).join("")}<th scope="col"><span class="visually-hidden">Open</span></th></tr></thead><tbody>${body}</tbody></table></div>`
+        : `<div class="card card-body"><p style="margin:0">${reg.items.length ? "Nothing to fill in here: every asset shown has an asset number and a serial number." : "No assets yet."} <a href="#" data-view="list">Back to the asset list</a></p></div>`}
+    </div>`;
   }
 
   // ── Edit form ──────────────────────────────────────────────────────────────
@@ -504,8 +663,14 @@
         <div class="form-grid">${fields}</div>
       </fieldset>`;
     }).join("");
-    return `<div class="hw-page">
-      <p><a href="#" data-view="list">&#8592; Back to the asset list</a></p>
+    const pos = navOrder.indexOf(e.id);
+    const nav = `<button type="button" class="btn btn-secondary btn-sm" data-nav="prev"${pos <= 0 ? " disabled" : ""}>&#8592; Previous</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-nav="next"${pos < 0 || pos >= navOrder.length - 1 ? " disabled" : ""}>Next &#8594;</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-nav="incomplete">Next with details to fill in &#8594;</button>`;
+    return `<div class="hw-page${showWhy ? "" : " hw-hide-why"}" id="edit-page">
+      <p class="hw-edit-top"><a href="#" data-view="list">&#8592; Back to the asset list</a>
+        <span class="hw-pos">${pos >= 0 && navOrder.length > 1 ? `Asset ${pos + 1} of ${navOrder.length}` : ""}</span>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-why" aria-pressed="${showWhy}">${showWhy ? "Hide" : "Show"} where each question comes from</button></p>
       <h2 id="edit-title">${esc(displayName(e))}</h2>
       <p class="hw-muted">Changes save automatically. Fields marked <span class="hw-basis req">Required by a standard</span> support a DfE standard, Cyber Essentials, UK GDPR or waste law; the others are good practice. Questions that don't apply to this device are hidden.</p>
       <div class="card card-body hw-prefill" id="prefill-box"${canFillDetails(e) ? "" : " hidden"}>
@@ -515,8 +680,9 @@
       </div>
       <div id="rag-panel" class="card card-body hw-rag-panel" aria-live="polite"></div>
       ${groups}
-      <div class="hw-actions" id="edit-actions">
+      <div class="hw-actions hw-sticky-actions" id="edit-actions">
         <a href="#" class="btn btn-primary" data-view="list">Done</a>
+        ${nav}
         <button type="button" class="btn btn-secondary" data-duplicate="${esc(e.id)}">Duplicate</button>
         <button type="button" class="btn btn-danger" data-delete="${esc(e.id)}">Delete</button>
       </div>
@@ -600,6 +766,21 @@
           <div class="form-field"><label for="q-site">Site or building (optional)</label><input type="text" id="q-site" autocomplete="off" /></div>
           <div class="form-field"><label for="q-room">Room (optional)</label><input type="text" id="q-room" autocomplete="off" /></div>
         </div>
+        <details class="qa-shared">
+          <summary>Asset numbers and details shared by everything you add (optional)</summary>
+          <p class="hw-muted">Give each new device the next asset number automatically, and fill in what is the same for the whole batch, such as who bought them and when. Leave these empty to add devices with nothing filled in.</p>
+          <div class="form-grid">
+            <div class="form-field"><label for="q-prefix">Asset number prefix</label><input type="text" id="q-prefix" maxlength="40" autocomplete="off" placeholder="e.g. LAP-" aria-describedby="q-num-help" /></div>
+            <div class="form-field"><label for="q-start">Start at</label><input type="number" id="q-start" min="0" max="99999999" step="1" inputmode="numeric" autocomplete="off" aria-describedby="q-num-help" /></div>
+          </div>
+          <p class="hw-help" id="q-num-help">The numbers have ${NUM_PAD} digits. Leave "Start at" empty to carry on after your highest existing number. <strong id="q-num-next"></strong></p>
+          <div class="form-grid">${SHARED_FIELDS.map(k => {
+            const f = HM.FIELD_BY_KEY.get(k);
+            return `<div class="form-field"><label for="q-sh-${esc(k)}">${esc(f.label)}</label>${f.type === "select"
+              ? `<select id="q-sh-${esc(k)}"><option value="">Not recorded</option>${f.options.map(o => `<option value="${esc(o)}">${esc(o)}</option>`).join("")}</select>`
+              : `<input id="q-sh-${esc(k)}" type="${f.type === "date" ? "date" : "text"}" autocomplete="off" />`}</div>`;
+          }).join("")}</div>
+        </details>
         <div class="qa-search form-field">
           <label for="qa-search">Search the list</label>
           <input type="search" id="qa-search" placeholder="e.g. Latitude, iPad, switch" autocomplete="off" />
@@ -647,6 +828,15 @@
     return !!d && Object.keys(d).some(k => d[k] && !String(e[k] || "").trim());
   }
 
+  const numberTag = (prefix, n) => prefix + String(n).padStart(NUM_PAD, "0");
+  // Highest number already used with this prefix (0 if none), so new numbers carry on from it
+  function highestNumber(prefix) {
+    const re = new RegExp("^" + prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(\\d+)$", "i");
+    let max = -1;
+    reg.items.forEach(e => { const m = re.exec(trimmed(e.assetTag)); if (m) max = Math.max(max, Number(m[1])); });
+    return max + 1 > 0 ? max : 0;
+  }
+
   function quickAdd() {
     const c = $("content");
     const site = AM.limitText($("q-site").value).trim().slice(0, 300);
@@ -667,21 +857,48 @@
     if (!total) { toast("Tick the devices you want to add first."); return; }
     const room2 = HM.MAX_ITEMS - reg.items.length;
     if (total > room2) { toast(`Only ${room2} more can be added: the register holds up to ${HM.MAX_ITEMS} assets.`); return; }
+    // Shared details, checked the same way as anything typed into the form
+    const shared = {};
+    SHARED_FIELDS.forEach(k => {
+      const el = $("q-sh-" + k);
+      const v = el ? String(el.value || "").trim() : "";
+      if (v && HM.sanitiseEntry({ [k]: v })[k]) shared[k] = v;
+    });
+    // Asset numbers: a prefix and/or a start number turns numbering on
+    const prefix = AM.limitText($("q-prefix").value).trim().slice(0, 40);
+    const startRaw = $("q-start").value.trim();
+    const numbering = !!(prefix || startRaw);
+    let next = 0, first = "", last = "";
+    if (startRaw && !(Number.isInteger(Number(startRaw)) && Number(startRaw) >= 0 && Number(startRaw) <= 99999999)) {
+      toast("Start at must be a whole number from 0 to 99999999, or empty."); return;
+    }
+    const used = new Set(reg.items.map(e => trimmed(e.assetTag).toLowerCase()).filter(Boolean));
+    if (numbering) next = startRaw === "" ? highestNumber(prefix) + 1 : Number(startRaw);
     picks.forEach(([s, n]) => {
       for (let i = 0; i < n; i++) {
         // Generic items: type only. Products: make and model family, then
         // applyDetails fills the type and operating system and adds the note.
         const e = s.generic
-          ? HM.sanitiseEntry({ type: s.type, site, room, status: HM.ST_IN_USE })
-          : HM.sanitiseEntry({ make: s.make, model: s.model, site, room, status: HM.ST_IN_USE });
+          ? HM.sanitiseEntry(Object.assign({ type: s.type, site, room, status: HM.ST_IN_USE }, shared))
+          : HM.sanitiseEntry(Object.assign({ make: s.make, model: s.model, site, room, status: HM.ST_IN_USE }, shared));
         if (!s.generic) applyDetails(e);
+        if (numbering) {
+          // Skip any number already taken, so every asset number stays unique
+          while (used.has(numberTag(prefix, next).toLowerCase())) next++;
+          e.assetTag = numberTag(prefix, next);
+          used.add(e.assetTag.toLowerCase());
+          if (!first) first = e.assetTag;
+          last = e.assetTag;
+          next++;
+        }
         reg.items.push(e);
       }
     });
     saveNow();
     filters = Object.assign({}, BLANK_FILTERS);
-    navigate("list");
-    toast(`Added ${plural(total, "asset")}. Open each one to fill in its details.`);
+    fillMissingOnly = true;
+    navigate("fill");
+    toast(`Added ${plural(total, "asset")}${numbering ? `, numbered ${first}${last !== first ? " to " + last : ""}` : ""}. Now add each device's serial number${numbering ? "" : " and asset number"}.`);
   }
 
   // Minimal CSV parser (RFC 4180: quoted fields, doubled quotes, CRLF)
@@ -829,12 +1046,70 @@
       $("f-q").addEventListener("input", ev => { filters.q = ev.target.value; renderListTable(); });
       c.querySelectorAll("[data-filter]").forEach(s => s.addEventListener("change", () => { filters[s.dataset.filter] = s.value; renderListTable(); }));
       $("btn-mark-checked").addEventListener("click", markShownChecked);
+      $("f-incomplete").addEventListener("change", ev => { filters.incomplete = ev.target.checked; renderListTable(); });
+      const bf = $("bulk-field");
+      const setBulkValue = () => { $("bulk-value-wrap").innerHTML = bulkValueInput(bf.value); };
+      bf.addEventListener("change", setBulkValue);
+      setBulkValue();
+      $("btn-bulk-apply").addEventListener("click", bulkApply);
+      $("btn-bulk-delete").addEventListener("click", bulkDelete);
+      $("btn-bulk-clear").addEventListener("click", () => { selected.clear(); renderListTable(); });
       renderListTable();
+    }
+
+    if (view === "fill") {
+      bindRowActions(c);
+      $("fill-missing") && $("fill-missing").addEventListener("change", ev => { fillMissingOnly = ev.target.checked; render(); });
+      const inputs = Array.from(c.querySelectorAll("[data-fill]"));
+      const dupCheck = inp => {
+        const e = findItem(inp.dataset.id);
+        const note = inp.parentElement.querySelector("[data-dup]");
+        if (!e || !note) return;
+        const sn = trimmed(e.serialNumber).toLowerCase();
+        const dup = !!sn && reg.items.some(x => x !== e && trimmed(x.serialNumber).toLowerCase() === sn);
+        note.hidden = !dup;
+        inp.setAttribute("aria-invalid", String(dup));
+      };
+      inputs.forEach(inp => {
+        inp.addEventListener("input", () => {
+          const e = findItem(inp.dataset.id);
+          if (!e) return;
+          setField(e, inp.dataset.fill, inp.value);
+          if (inp.dataset.fill === "serialNumber") dupCheck(inp);
+          save();
+        });
+        inp.addEventListener("keydown", ev => {
+          if (ev.key !== "Enter") return;
+          ev.preventDefault();
+          const below = inputs.filter(x => x.dataset.fill === inp.dataset.fill);
+          const nxt = below[below.indexOf(inp) + 1];
+          if (nxt) nxt.focus(); else toast("That was the last one.");
+        });
+        if (inp.dataset.fill === "serialNumber") dupCheck(inp);
+      });
     }
 
     if (view === "edit") {
       const e = findItem(editId);
       bindRowActions($("edit-actions"));
+      const go = id => { if (id) navigate("edit", id); };
+      const pos = () => navOrder.indexOf(e.id);
+      c.querySelectorAll("[data-nav]").forEach(b => b.addEventListener("click", () => {
+        const kind = b.dataset.nav;
+        if (kind === "prev") go(navOrder[pos() - 1]);
+        else if (kind === "next") go(navOrder[pos() + 1]);
+        else {
+          const t = today();
+          const rest = navOrder.slice(pos() + 1).filter(id => { const x = findItem(id); return x && isIncomplete(HM.evaluate(x, t)); });
+          if (rest.length) go(rest[0]); else toast("No more assets after this one have details still to fill in.");
+        }
+      }));
+      $("btn-why").addEventListener("click", () => {
+        showWhy = !showWhy;
+        $("edit-page").classList.toggle("hw-hide-why", !showWhy);
+        $("btn-why").setAttribute("aria-pressed", String(showWhy));
+        $("btn-why").textContent = (showWhy ? "Hide" : "Show") + " where each question comes from";
+      });
       // Typical details from the Quick add list (shown when the make and model match)
       const prefillBox = $("prefill-box");
       const updatePrefill = () => {
@@ -917,6 +1192,15 @@
         });
         $("qa-none").hidden = any;
       });
+      const numHint = () => {
+        const pre = AM.limitText($("q-prefix").value).slice(0, 40);
+        const startRaw = $("q-start").value.trim();
+        $("q-num-next").textContent = pre || startRaw
+          ? `Next number: ${numberTag(pre, startRaw === "" ? highestNumber(pre) + 1 : Number(startRaw))}`
+          : "";
+      };
+      $("q-prefix").addEventListener("input", numHint);
+      $("q-start").addEventListener("input", numHint);
       $("btn-quick-add").addEventListener("click", quickAdd);
       $("btn-csv").addEventListener("click", () => $("csv-input").click());
     }
