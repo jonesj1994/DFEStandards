@@ -854,6 +854,7 @@
       }
     }
     // Amber: owners
+    if (!e.type) amber("no-type", "Type not recorded. It decides which checks apply, such as MFA and backup for cloud services.");
     if (!String(e.businessOwner || "").trim()) amber("no-owner", "No business owner named.");
     if (!String(e.technicalOwner || "").trim()) amber("no-owner", "No technical owner named.");
 
@@ -891,7 +892,8 @@
       `Review overdue: the next review date has passed, the last review was more than ${THRESHOLDS.reviewOverdueMonths} months ago, or no review date is recorded.`,
       "A cloud service whose backup is unknown or not in place.",
       "A cloud service holding personal data where the storage location is unknown, or outside the UK and EU with the transfer not confirmed.",
-      "No business owner or no technical owner named."
+      "No business owner or no technical owner named.",
+      "No type recorded: the type decides which checks apply (for example MFA and backup for cloud services)."
     ],
     Green: ["None of the above."],
     Removed: ["No longer in use: kept for the record and not checked."]

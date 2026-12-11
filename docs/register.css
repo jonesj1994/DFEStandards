@@ -33,7 +33,7 @@ a.btn { text-decoration: none; }
 
 /* List */
 .reg-filters { display: grid; grid-template-columns: 2fr repeat(4, 1fr); gap: 10px; margin: 8px 0; }
-.reg-table-wrap { overflow-x: auto; }
+.reg-table-wrap { overflow-x: auto; position: relative; }
 .reg-table { min-width: 860px; }
 .reg-table th { padding: 0; }
 .reg-sort {
@@ -133,3 +133,38 @@ a.btn { text-decoration: none; }
 /* "Fill in typical details" box on the edit page */
 .reg-prefill { border-left: 4px solid var(--dfe-blue); font-size: 14px; margin-bottom: 16px; }
 .reg-prefill[hidden] { display: none; }
+
+/* ── List: selection, bulk changes, flags ── */
+.reg-table .reg-selcol { width: 34px; padding-right: 0; }
+.reg-table th.reg-selcol { padding: 8px 4px 8px 10px; }
+.reg-table td.reg-type { min-width: 110px; }
+.reg-sub { display: block; font-size: 11px; color: #505a5f; }
+.reg-none { color: #505a5f; font-style: italic; }
+.reg-incomplete { margin: 4px 0 0; display: flex; }
+.reg-banner { border-left: 6px solid var(--rag-amber); margin: 8px 0; }
+.reg-dupflag { display: block; margin-top: 3px; font-size: 11px; font-weight: 700; color: #942514; }
+.reg-dupflag::before { content: "\26A0\FE0F  "; }
+.reg-bulk { margin: 10px 0; border-left: 4px solid var(--dfe-blue); }
+.reg-bulk-count { margin: 0 0 8px; font-weight: 700; }
+.reg-bulk-row { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: flex-end; }
+.reg-bulk-row .form-field { margin: 0; min-width: 190px; }
+.reg-bulk-row .btn { margin-bottom: 2px; }
+.reg-values { margin: 6px 0 0; padding-left: 20px; font-size: 14px; line-height: 1.6; }
+.qa-values { margin-top: 10px; }
+
+/* ── Edit page ── */
+.reg-edit-top { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.reg-pos { color: #505a5f; font-size: 14px; }
+#btn-why { margin-left: auto; }
+.reg-hide-why .reg-why { display: none; }
+.reg-sticky-actions { position: sticky; bottom: 0; z-index: 3; background: #fff; border-top: 1px solid #d0d0d0; padding: 10px 0; margin: 12px 0 0; }
+
+/* ── Fill in key details ── */
+.reg-fill-table td { vertical-align: top; }
+.reg-fill-table td input, .reg-fill-table td select { width: 100%; min-width: 130px; }
+.summary-table tbody th.reg-fill-what { background: transparent; color: #0b0c0c; border-bottom: 1px solid #e8e8e8; padding: 8px 10px; text-align: left; font-weight: 700; min-width: 150px; }
+.reg-fill-what .reg-sub { font-weight: 400; }
+@media (max-width: 640px) {
+  .reg-bulk-row .form-field { min-width: 100%; }
+  #btn-why { margin-left: 0; }
+}
