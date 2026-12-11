@@ -1142,6 +1142,7 @@
   // How the recorded support date compares with the published one:
   //   fill   - nothing recorded and a date is published
   //   later  - recorded date is later than the published one (worth checking)
+  //   earlier - recorded date is earlier than the published one (can be right: the device may stop sooner)
   //   ended  - published as ended with no date, and not marked as unsupported
   //   ok     - recorded date is the same as, or earlier than, the published one
   //   none   - nothing to say
@@ -1151,7 +1152,7 @@
     const rec = validDate(e.supportEnd);
     if (lc.date) {
       if (!rec) return "fill";
-      return rec > lc.date ? "later" : "ok";
+      return rec > lc.date ? "later" : rec < lc.date ? "earlier" : "ok";
     }
     return lc.ended && e.supported !== "No" ? "ended" : "none";
   }
