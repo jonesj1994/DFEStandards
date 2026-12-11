@@ -54,8 +54,14 @@
     ["any", "Needs checking (any of the below)", ["unsupported", "unsupported-stored", "support-ending", "no-support-date"]],
     ["out", "Out of support, or marked not supported", ["unsupported", "unsupported-stored"]],
     ["ending", "Support ends soon", ["support-ending"]],
-    ["nodate", "No support end date recorded", ["no-support-date"]]
+    ["nodate", "No support end date recorded", ["no-support-date"]],
+    ["lcany", "Published support date to fill in or check", null],
+    ["lcfill", "Blank, but a published date is available", null],
+    ["lclater", "Recorded date is later than the published one", null]
   ];
+  // Published support dates (os-lifecycle.js); null-safe if that file did not load
+  const lcOf = e => HM.lifecycleFor(e, window.OsLifecycle, today());
+  const lcStateOf = e => HM.lifecycleCheck(e, lcOf(e));
   // Checks that mean "a detail has not been filled in yet" (as opposed to a real problem)
   const INCOMPLETE_CODES = ["no-identity", "no-location", "no-support-date", "encryption-unknown", "malware-unknown",
     "screen-lock-unknown", "firewall-unknown", "admin-unknown", "not-managed", "updates-unknown"];
@@ -433,6 +439,14 @@
         <strong id="dup-banner-text"></strong>
         <button type="button" class="btn btn-secondary btn-sm" data-show-dups>Show them</button>
       </div>
+      <div class="card card-body hw-banner" id="lc-banner" role="status" hidden>
+        <strong id="lc-banner-text"></strong>
+        <span class="hw-actions">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-lc-show">Show them</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-lc-fill" hidden></button>
+        </span>
+        <span class="hw-muted" id="lc-banner-src"></span>
+      </div>
       <label class="hw-check hw-incomplete"><input type="checkbox" id="f-duplicates" ${filters.duplicates ? "checked" : ""} /> Only assets sharing an asset number or serial number with another</label>
       <label class="hw-check hw-incomplete"><input type="checkbox" id="f-incomplete" ${filters.incomplete ? "checked" : ""} /> Only assets with details still to fill in <span class="hw-muted">(no asset number, location or support date, or security answers not given)</span></label>
       <p class="hw-muted" id="list-count" role="status" aria-live="polite"></p>
@@ -469,9 +483,14 @@
     return `${label}<input id="bulk-value" type="${f.type === "date" ? "date" : "text"}" autocomplete="off" />`;
   }
 
-  const supportMatch = (r, key) => {
+  const supportMatch = (r, key, e) => {
     const f = SUPPORT_FILTERS.find(x => x[0] === key);
-    return !!f && r.reasons.some(x => f[2].includes(x.code));
+    if (!f) return false;
+    if (!f[2]) {
+      const st = lcStateOf(e);
+      return key === "lcfill" ? st === "fill" : key === "lclater" ? st === "later" : ["fill", "later", "ended"].includes(st);
+    }
+    return r.reasons.some(x => f[2].includes(x.code));
   };
   const isIncomplete = r => r.reasons.some(x => INCOMPLETE_CODES.includes(x.code));
   function filteredRows() {
@@ -486,7 +505,7 @@
       (!filters.site || String(e.site || "").trim() === filters.site) &&
       (!filters.ownership || e.ownership === filters.ownership) &&
       (!filters.rag || r.rag === filters.rag) &&
-      (!filters.support || supportMatch(r, filters.support)) &&
+      (!filters.support || supportMatch(r, filters.support, e)) &&
       (!filters.incomplete || isIncomplete(r)));
   }
   // The rows the list shows, in the order it shows them (also used for Previous / Next on the edit page)
@@ -514,6 +533,7 @@
       const arrow = s === "ascending" ? "&#9650;" : s === "descending" ? "&#9660;" : "";
       return `<th scope="col" aria-sort="${s}"><button type="button" class="hw-sort" data-sort="${k}">${esc(label)} <span aria-hidden="true">${arrow}</span></button></th>`;
     }).join("") + `<th scope="col"><span class="visually-hidden">Edit</span></th>`;
+    updateLcBanner();
     const dm = dupMaps();
     const total = dupCount();
     $("dup-banner").hidden = !total || filters.duplicates;
@@ -725,6 +745,7 @@
       </div>
       <div id="rag-panel" class="card card-body hw-rag-panel" aria-live="polite"></div>
       <div id="dup-panel" class="card card-body hw-banner" aria-live="polite" hidden></div>
+      <div id="lc-panel" class="card card-body hw-banner" aria-live="polite" hidden></div>
       ${groups}
       <div class="hw-actions hw-sticky-actions" id="edit-actions">
         <a href="#" class="btn btn-primary" data-view="list">Done</a>
@@ -747,6 +768,77 @@
     p.innerHTML = `<div class="hw-rag-head"><strong>Check:</strong> ${ragPill(r.rag)}</div>` +
       (r.rag === "Closed" ? `<p class="hw-muted">Disposed of or lost, with everything recorded. Kept for the record.</p>`
         : items ? `<ul class="hw-reasons">${items}</ul>` : `<p class="hw-muted">No issues found.</p>`) + info;
+  }
+
+  // ── Published support dates ────────────────────────────────────────────────
+  function lcCounts() {
+    let fill = 0, later = 0, ended = 0;
+    reg.items.forEach(e => {
+      if (e.status === HM.ST_DISPOSED || e.status === HM.ST_LOST) return;
+      const st = lcStateOf(e);
+      if (st === "fill") fill++; else if (st === "later") later++; else if (st === "ended") ended++;
+    });
+    return { fill, later, ended };
+  }
+  function updateLcBanner() {
+    const b = $("lc-banner");
+    if (!b) return;
+    const d = window.OsLifecycle;
+    const { fill, later, ended } = lcCounts();
+    const n = fill + later + ended;
+    b.hidden = !d || !n || filters.support === "lcany" || filters.support === "lcfill" || filters.support === "lclater";
+    const bits = [];
+    if (fill) bits.push(`${plural(fill, "asset")} with no support end date have one published for their operating system`);
+    if (later) bits.push(`${plural(later, "asset")} ${later === 1 ? "has" : "have"} a recorded date later than the published one`);
+    if (ended) bits.push(`${plural(ended, "asset")} ${ended === 1 ? "runs" : "run"} a version published as no longer supported`);
+    $("lc-banner-text").textContent = bits.join("; ") + (n ? "." : "");
+    $("lc-banner-src").textContent = d ? `Published dates from ${d.source}, checked weekly (data of ${fmt(d.generated)}). Always confirm against the manufacturer.` : "";
+    const f = $("btn-lc-fill");
+    f.hidden = !fill;
+    f.textContent = `Fill in the ${fill} blank date${fill === 1 ? "" : "s"}`;
+  }
+  async function lcFillBlanks() {
+    const targets = reg.items.filter(e => e.status !== HM.ST_DISPOSED && e.status !== HM.ST_LOST && lcStateOf(e) === "fill");
+    if (!targets.length) return;
+    const choice = await ask(`Fill in ${plural(targets.length, "support end date")}?`, [
+      `The published support end date for each asset's operating system and version will be entered, but only where the support end date is empty. Dates you have already entered are never changed.`,
+      "The date is the vendor's published end of support. If the device itself stops being supported sooner, enter that date instead."
+    ], [["Fill them in", "ok", "btn-primary"], ["Cancel", "cancel"]]);
+    if (choice !== "ok") return;
+    targets.forEach(e => { setField(e, "supportEnd", lcOf(e).date); });
+    saveNow();
+    renderListTable();
+    toast(`Filled in ${plural(targets.length, "support end date")}. Check the Support filter to review them.`);
+  }
+  function updateLcPanel(e) {
+    const p = $("lc-panel");
+    if (!p) return;
+    const lc = lcOf(e);
+    const st = HM.lifecycleCheck(e, lc);
+    if (!lc || st === "none" || st === "ok") {
+      // Nothing to prompt about; still say what was found when it agrees, so the date is trusted
+      p.hidden = !(lc && st === "ok");
+      p.className = "card card-body hw-info-panel";
+      p.innerHTML = lc && st === "ok" ? `<p style="margin:0" class="hw-muted">Published support end date for ${esc(lc.productLabel)} ${esc(lc.release)}: <strong>${esc(fmt(lc.date))}</strong>. The date recorded is the same or earlier, which is fine.</p>` : "";
+      return;
+    }
+    const what = `${esc(lc.productLabel)} ${esc(lc.release)}`;
+    const src = `<span class="hw-muted">Source: <a href="${esc(lc.url)}" target="_blank" rel="noopener noreferrer">${esc(lc.source)}</a>, data of ${esc(fmt(lc.generated))}. Confirm against the manufacturer.</span>`;
+    p.className = "card card-body hw-banner";
+    p.hidden = false;
+    if (st === "fill") {
+      p.innerHTML = `<p style="margin:0 0 6px"><strong>Published support end date for ${what}: ${esc(fmt(lc.date))}.</strong> No date is recorded for this asset.</p>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-lc-use">Use ${esc(fmt(lc.date))}</button> ${src}`;
+    } else if (st === "later") {
+      p.innerHTML = `<p style="margin:0 0 6px"><strong>Check the support end date.</strong> The date recorded is ${esc(fmt(e.supportEnd))}, but ${what} is published as supported until ${esc(fmt(lc.date))}. If the device itself is not supported longer than the software, keep the earlier date.</p>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-lc-use">Change it to ${esc(fmt(lc.date))}</button> ${src}`;
+    } else {
+      p.innerHTML = `<p style="margin:0 0 6px"><strong>${what} is published as no longer supported</strong>, with no end date given.</p>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-lc-no">Mark as not supported</button> ${src}`;
+    }
+    const use = $("btn-lc-use"), no = $("btn-lc-no");
+    if (use) use.addEventListener("click", () => { setField(e, "supportEnd", lc.date); saveNow(); render(); toast("Support end date updated. Check it against the device."); });
+    if (no) no.addEventListener("click", () => { setField(e, "supported", "No"); saveNow(); render(); toast('Marked as "not supported".'); });
   }
 
   function updateDupPanel(e) {
@@ -1144,6 +1236,8 @@
       $("f-q").addEventListener("input", ev => { filters.q = ev.target.value; renderListTable(); });
       c.querySelectorAll("[data-filter]").forEach(s => s.addEventListener("change", () => { filters[s.dataset.filter] = s.value; renderListTable(); }));
       $("btn-mark-checked").addEventListener("click", markShownChecked);
+      $("btn-lc-show").addEventListener("click", () => { filters.support = "lcany"; navigate("list"); });
+      $("btn-lc-fill").addEventListener("click", lcFillBlanks);
       $("btn-export-shown").addEventListener("click", () => exportExcel(true));
       $("f-incomplete").addEventListener("change", ev => { filters.incomplete = ev.target.checked; renderListTable(); });
       $("f-duplicates").addEventListener("change", ev => { filters.duplicates = ev.target.checked; renderListTable(); });
@@ -1234,6 +1328,7 @@
           updateVisibility(e);
           updateRagPanel(e);
           updateDupPanel(e);
+          updateLcPanel(e);
           updatePrefill();
           save();
         };
@@ -1242,6 +1337,7 @@
       updateVisibility(e);
       updateRagPanel(e);
       updateDupPanel(e);
+      updateLcPanel(e);
     }
 
     if (view === "quick") {

@@ -189,3 +189,8 @@ a.btn { text-decoration: none; }
 .hw-values { margin: 6px 0 0; padding-left: 20px; font-size: 14px; line-height: 1.6; }
 .qa-values { margin-top: 10px; }
 .qa-values summary { cursor: pointer; font-weight: 700; }
+
+/* Published support date prompts */
+.hw-info-panel { border-left: 6px solid var(--rag-green, #2e7d32); }
+#lc-banner .hw-actions { margin: 8px 0 4px; }
+#lc-banner-src { display: block; }
