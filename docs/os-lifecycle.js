@@ -217,6 +217,33 @@ window.OsLifecycle = {
     {"n": "6.5", "l": "6.5", "d": "2022-10-15", "e": true},
     {"n": "6.0", "l": "6.0", "d": "2020-03-12", "e": true},
     {"n": "5.5", "l": "5.5", "d": "2018-09-19", "e": true}
+  ]},
+  "office": {"label": "Microsoft Office", "url": "https://endoflife.date/office", "releases": [
+    {"n": "2024", "l": "2024", "d": "2029-10-09", "e": false},
+    {"n": "2024-ltsc", "l": "2024 LTSC (LTS)", "d": "2029-10-09", "e": false},
+    {"n": "2021", "l": "2021", "d": "2026-10-13", "e": true},
+    {"n": "2019", "l": "2019", "d": "2025-10-14", "e": true},
+    {"n": "2016", "l": "2016", "d": "2025-10-14", "e": true},
+    {"n": "2013", "l": "2013 SP1", "d": "2023-04-11", "e": true},
+    {"n": "2010", "l": "2010 SP2", "d": "2020-10-13", "e": true}
+  ]},
+  "veeam-backup-and-replication": {"label": "Veeam Backup & Replication", "url": "https://endoflife.date/veeam-backup-and-replication", "releases": [
+    {"n": "13", "l": "13", "d": "2028-11-30", "e": false},
+    {"n": "12", "l": "12", "d": "2027-02-28", "e": false},
+    {"n": "11", "l": "11", "d": "2024-02-29", "e": true},
+    {"n": "10", "l": "10", "d": "2023-02-28", "e": true},
+    {"n": "9.5", "l": "9.5", "d": "2022-01-01", "e": true},
+    {"n": "9.0", "l": "9.0", "d": null, "e": true},
+    {"n": "8.0", "l": "8.0", "d": null, "e": true},
+    {"n": "7.0", "l": "7.0", "d": null, "e": true},
+    {"n": "6.5", "l": "6.5", "d": null, "e": true},
+    {"n": "6.1", "l": "6.1", "d": null, "e": true},
+    {"n": "6.0", "l": "6.0", "d": null, "e": true},
+    {"n": "5.0", "l": "5.0", "d": null, "e": true},
+    {"n": "4.0", "l": "4.0", "d": null, "e": true},
+    {"n": "3.0", "l": "3.0", "d": null, "e": true},
+    {"n": "2.0", "l": "2.0", "d": null, "e": true},
+    {"n": "1.0", "l": "1.0", "d": null, "e": true}
   ]}
  }
 };

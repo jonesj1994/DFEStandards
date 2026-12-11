@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Rebuild docs/os-lifecycle.js from endoflife.date (https://endoflife.date/docs/api/v1/).
 
-The hardware register uses this file to suggest a support end date for a device
+The hardware and software registers use this file to suggest a support end date for a device
 from its operating system and version. It only ever suggests: the school's own
 entry is never overwritten.
 
@@ -24,6 +24,8 @@ API = "https://endoflife.date/api/v1/products/{}/"
 PRODUCTS = [
     "windows", "windows-server", "macos", "ios", "ipados", "android",
     "ubuntu", "debian", "fortios", "cisco-ios-xe", "esxi",
+    # software register
+    "office", "veeam-backup-and-replication",
 ]
 KEEP_SINCE = "2018-01-01"      # older, long-finished releases only add size
 MIN_SHARE_OF_OLD = 0.7         # fail if a product loses more than 30% of its releases

@@ -32,7 +32,7 @@ a.btn { text-decoration: none; }
 .card-body { padding: 16px 18px; }
 
 /* List */
-.reg-filters { display: grid; grid-template-columns: 2fr repeat(4, 1fr); gap: 10px; margin: 8px 0; }
+.reg-filters { display: grid; grid-template-columns: 2fr repeat(5, 1fr); gap: 10px; margin: 8px 0; }
 .reg-table-wrap { overflow-x: auto; position: relative; }
 .reg-table { min-width: 860px; }
 .reg-table th { padding: 0; }
@@ -168,3 +168,8 @@ a.btn { text-decoration: none; }
   .reg-bulk-row .form-field { min-width: 100%; }
   #btn-why { margin-left: 0; }
 }
+
+/* Published support date prompts */
+.reg-info-panel { border-left: 6px solid var(--rag-green, #2e7d32); }
+#lc-banner .reg-actions { margin: 8px 0 4px; }
+#lc-banner-src { display: block; }
