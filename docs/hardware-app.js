@@ -48,7 +48,14 @@
     ["assetTag", "Asset number"], ["type", "Type"], ["makeModel", "Make and model"], ["where", "Where or who"],
     ["osText", "OS or firmware"], ["supportEnd", "Support ends"], ["status", "Status"], ["rag", "Check"]
   ];
-  const BLANK_FILTERS = Object.freeze({ q: "", type: "", status: "", site: "", ownership: "", rag: "", incomplete: false, duplicates: false });
+  const BLANK_FILTERS = Object.freeze({ q: "", type: "", status: "", site: "", ownership: "", rag: "", support: "", incomplete: false, duplicates: false });
+  // The "Support" filter: which Check reasons each choice looks for
+  const SUPPORT_FILTERS = [
+    ["any", "Needs checking (any of the below)", ["unsupported", "unsupported-stored", "support-ending", "no-support-date"]],
+    ["out", "Out of support, or marked not supported", ["unsupported", "unsupported-stored"]],
+    ["ending", "Support ends soon", ["support-ending"]],
+    ["nodate", "No support end date recorded", ["no-support-date"]]
+  ];
   // Checks that mean "a detail has not been filled in yet" (as opposed to a real problem)
   const INCOMPLETE_CODES = ["no-identity", "no-location", "no-support-date", "encryption-unknown", "malware-unknown",
     "screen-lock-unknown", "firewall-unknown", "admin-unknown", "not-managed", "updates-unknown"];
@@ -403,6 +410,7 @@
         <a href="#" class="btn btn-secondary btn-sm" data-view="quick">Quick add</a>
         <a href="#" class="btn btn-secondary btn-sm" data-view="fill">Fill in numbers and serials</a>
         <button type="button" class="btn btn-secondary btn-sm" id="btn-mark-checked">Mark the assets shown as checked today</button>
+        <button type="button" class="btn btn-success btn-sm" id="btn-export-shown">&#8595; Export the assets shown to Excel</button>
       </div>
       <div class="hw-filters" role="search">
         <div class="form-field"><label for="f-q">Search</label>
@@ -418,6 +426,8 @@
           <select id="f-ownership" data-filter="ownership">${opt(HM.OWNERSHIP, filters.ownership, "Any ownership")}</select></div>
         <div class="form-field"><label for="f-rag">Check</label>
           <select id="f-rag" data-filter="rag">${opt(RAG_LIST, filters.rag, "All results")}</select></div>
+        <div class="form-field"><label for="f-support">Support</label>
+          <select id="f-support" data-filter="support"><option value="">Any support position</option>${SUPPORT_FILTERS.map(([k, label]) => `<option value="${k}" ${filters.support === k ? "selected" : ""}>${esc(label)}</option>`).join("")}</select></div>
       </div>
       <div class="card card-body hw-banner" id="dup-banner" role="status" hidden>
         <strong id="dup-banner-text"></strong>
@@ -459,6 +469,10 @@
     return `${label}<input id="bulk-value" type="${f.type === "date" ? "date" : "text"}" autocomplete="off" />`;
   }
 
+  const supportMatch = (r, key) => {
+    const f = SUPPORT_FILTERS.find(x => x[0] === key);
+    return !!f && r.reasons.some(x => f[2].includes(x.code));
+  };
   const isIncomplete = r => r.reasons.some(x => INCOMPLETE_CODES.includes(x.code));
   function filteredRows() {
     const t = today();
@@ -472,6 +486,7 @@
       (!filters.site || String(e.site || "").trim() === filters.site) &&
       (!filters.ownership || e.ownership === filters.ownership) &&
       (!filters.rag || r.rag === filters.rag) &&
+      (!filters.support || supportMatch(r, filters.support)) &&
       (!filters.incomplete || isIncomplete(r)));
   }
   // The rows the list shows, in the order it shows them (also used for Previous / Next on the edit page)
@@ -1129,6 +1144,7 @@
       $("f-q").addEventListener("input", ev => { filters.q = ev.target.value; renderListTable(); });
       c.querySelectorAll("[data-filter]").forEach(s => s.addEventListener("change", () => { filters[s.dataset.filter] = s.value; renderListTable(); }));
       $("btn-mark-checked").addEventListener("click", markShownChecked);
+      $("btn-export-shown").addEventListener("click", () => exportExcel(true));
       $("f-incomplete").addEventListener("change", ev => { filters.incomplete = ev.target.checked; renderListTable(); });
       $("f-duplicates").addEventListener("change", ev => { filters.duplicates = ev.target.checked; renderListTable(); });
       const bf = $("bulk-field");
@@ -1339,11 +1355,26 @@
   // ── Excel export ───────────────────────────────────────────────────────────
   const cellValue = v => (Array.isArray(v) ? v.join(", ") : v == null ? "" : v);
 
-  function exportExcel() {
+  function filterSummary() {
+    const bits = [];
+    if (filters.q.trim()) bits.push(`Search: "${filters.q.trim()}"`);
+    [["type", "Type"], ["status", "Status"], ["site", "Site"], ["ownership", "Ownership"], ["rag", "Check"]].forEach(([k, l]) => { if (filters[k]) bits.push(`${l}: ${filters[k]}`); });
+    if (filters.support) bits.push("Support: " + SUPPORT_FILTERS.find(x => x[0] === filters.support)[1]);
+    if (filters.duplicates) bits.push("Only assets sharing an asset number or serial number");
+    if (filters.incomplete) bits.push("Only assets with details still to fill in");
+    return bits.length ? bits.join("; ") : "None (every asset)";
+  }
+
+  // shownOnly: just the assets the list is showing now, as a report (not a backup)
+  function exportExcel(shownOnly) {
+    shownOnly = shownOnly === true;
     leaveEdit();
     const t = today();
+    const dm0 = dupMaps();
+    const items = shownOnly ? shownRows().map(x => x.e) : reg.items;
+    const sumSrc = shownOnly ? Object.assign({}, reg, { items }) : reg;
     const wb = XLSX.utils.book_new();
-    const sum = HM.summarise(reg, t);
+    const sum = HM.summarise(sumSrc, t);
     const th = HM.THRESHOLDS;
 
     const info = [
@@ -1352,11 +1383,12 @@
       ["URN", reg.school.urn],
       ["Exported on", t],
       ["Register last reviewed", reg.school.lastRegisterReview],
-      ["Assets", reg.items.length],
+      ...(shownOnly ? [["Report type", "Only the assets shown in the asset list when this was exported"], ["Filters applied", filterSummary()], ["Assets in this report", items.length], ["Assets in the register", reg.items.length]] : [["Assets", reg.items.length]]),
       ["Red", sum.Red], ["Amber", sum.Amber], ["Green", sum.Green], ["Closed", sum.Closed],
       [],
       ["Checks", `Red and Amber are worked out on the export date. Thresholds: support ending within ${th.supportEndWarnMonths} months, warranty within ${th.warrantyWarnDays} days, lease within ${th.leaseWarnDays} days, not checked for ${th.auditOverdueMonths} months, updates within ${th.patchWindowDays} days, firewall firmware checked every ${th.termlyCheckMonths} months.`],
-      ["Import", "Import this file on the Hardware and Asset Register page to restore it exactly."]
+      shownOnly ? ["Import", "This is a report of part of the register, so it cannot be used to restore it. Use Export Excel on the full register for a backup."]
+        : ["Import", "Import this file on the Hardware and Asset Register page to restore it exactly."]
     ];
     const wsI = XLSX.utils.aoa_to_sheet(info);
     wsI["!cols"] = [{ wch: 22 }, { wch: 90 }];
@@ -1364,8 +1396,8 @@
 
     const header = ["ID"].concat(HM.FIELDS.map(f => f.label), ["Age", "Cyber Essentials scope", "Check", "Reasons"]);
     const rows = [header];
-    const dm = dupMaps();
-    reg.items.forEach(e => {
+    const dm = dm0;
+    items.forEach(e => {
       const r = HM.evaluate(e, t, dm);
       rows.push([e.id].concat(HM.FIELDS.map(f => cellValue(e[f.key])),
         [HM.ageText(e.madeDate || e.purchaseDate, t), HM.ceScope(e), r.rag, r.reasons.map(x => `${x.level}: ${x.text}`).join("\n")]));
@@ -1376,7 +1408,7 @@
     XLSX.utils.book_append_sheet(wb, wsR, "Register");
 
     const att = [["Asset number", "Type", "Make and model", "Serial number", "Where or who", "Check", "Issue"]];
-    reg.items.forEach(e => HM.evaluate(e, t, dm).reasons.forEach(x => att.push([e.assetTag, e.type, makeModel(e), e.serialNumber, where(e), x.level, x.text])));
+    items.forEach(e => HM.evaluate(e, t, dm).reasons.forEach(x => att.push([e.assetTag, e.type, makeModel(e), e.serialNumber, where(e), x.level, x.text])));
     if (att.length === 1) att.push(["Nothing needs attention."]);
     const wsA = XLSX.utils.aoa_to_sheet(att);
     wsA["!cols"] = [{ wch: 16 }, { wch: 18 }, { wch: 28 }, { wch: 18 }, { wch: 28 }, { wch: 8 }, { wch: 90 }];
@@ -1393,10 +1425,10 @@
     wsG["!cols"] = [{ wch: 20 }, { wch: 40 }, { wch: 22 }, { wch: 70 }, { wch: 30 }, { wch: 80 }, { wch: 60 }];
     XLSX.utils.book_append_sheet(wb, wsG, "Field guide");
 
-    writeHiddenSheet(wb, { kind: HIDDEN_MARKER, schemaVersion: HM.SCHEMA_VERSION, exportedAt: new Date().toISOString(), school: reg.school, items: reg.items });
+    if (!shownOnly) writeHiddenSheet(wb, { kind: HIDDEN_MARKER, schemaVersion: HM.SCHEMA_VERSION, exportedAt: new Date().toISOString(), school: reg.school, items: reg.items });
 
     const name = reg.school.name ? "_" + reg.school.name.replace(/[^a-zA-Z0-9]/g, "_").slice(0, 60) : "";
-    const file = `Hardware_Register${name}_${t}.xlsx`;
+    const file = `Hardware_${shownOnly ? "Report" : "Register"}${name}_${t}.xlsx`;
     XLSX.writeFile(wb, file);
     toast("Exported: " + file);
   }
