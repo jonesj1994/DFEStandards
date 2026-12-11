@@ -1,0 +1,112 @@
+# Weekly refresh of the published operating system and firmware support dates
+# used by the hardware register (docs/os-lifecycle.js, from endoflife.date).
+# - If the data changed, opens (or updates) a pull request. Nothing goes live until it is merged.
+# - If a product could not be fetched or looks wrong, nothing is written and an issue is opened.
+name: Weekly OS support dates check
+
+on:
+  schedule:
+    # Mondays 06:13 UTC
+    - cron: "13 6 * * 1"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: os-lifecycle
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Rebuild OS support dates from endoflife.date
+        id: gen
+        run: |
+          cp docs/os-lifecycle.js /tmp/old.js
+          if python3 scripts/gen_os_lifecycle.py > /tmp/gen.out 2> /tmp/gen.err; then
+            cat /tmp/gen.out
+            # The "generated" date changes every run, so ignore that line
+            if diff <(grep -v '"generated":' /tmp/old.js) <(grep -v '"generated":' docs/os-lifecycle.js) > /tmp/diff.txt; then
+              git checkout -- docs/os-lifecycle.js
+              echo "status=same" >> "$GITHUB_OUTPUT"
+              echo "Support dates unchanged."
+            else
+              echo "status=changed" >> "$GITHUB_OUTPUT"
+              head -c 3000 /tmp/diff.txt
+            fi
+          else
+            cat /tmp/gen.out /tmp/gen.err
+            git checkout -- docs/os-lifecycle.js
+            echo "status=error" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Write pull request description
+        if: steps.gen.outputs.status == 'changed'
+        run: |
+          {
+            echo "Automated weekly check found changes to published operating system and firmware support dates on endoflife.date."
+            echo "The hardware register uses these only to suggest a support end date; it never overwrites a date a school has entered."
+            echo "Please skim the changes before merging: the live site only updates once this is merged."
+            echo
+            echo '```diff'
+            head -c 6000 /tmp/diff.txt
+            echo '```'
+            echo
+            echo "_Opened by the [Weekly OS support dates check](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}) workflow._"
+          } > /tmp/pr-body.md
+
+      - name: Open or update pull request
+        id: pr
+        if: steps.gen.outputs.status == 'changed'
+        continue-on-error: true
+        uses: peter-evans/create-pull-request@15733dbdfeedb4f7fdb73d13c6f5ac83b710fab8 # v8.1.2
+        with:
+          branch: os-lifecycle-update
+          delete-branch: true
+          add-paths: docs/os-lifecycle.js
+          commit-message: Update OS support dates from endoflife.date
+          title: "Weekly update: OS and firmware support dates changed"
+          body-path: /tmp/pr-body.md
+
+      - name: Open or update issue for anything needing a person
+        if: steps.gen.outputs.status == 'error' || (steps.gen.outputs.status == 'changed' && steps.pr.outcome != 'success')
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          GEN_STATUS: ${{ steps.gen.outputs.status }}
+        with:
+          script: |
+            const fs = require("fs");
+            const read = f => { try { return fs.readFileSync(f, "utf8").trim(); } catch { return ""; } };
+            const run = `${process.env.GITHUB_SERVER_URL}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const parts = [];
+            if (process.env.GEN_STATUS === "error") {
+              parts.push("## OS support dates could not be refreshed",
+                "`scripts/gen_os_lifecycle.py` stopped without writing anything, so the last good data is still live. " +
+                "Usually endoflife.date was unreachable (it will retry next week), or a product was renamed or changed shape.",
+                "```", read("/tmp/gen.err"), "```");
+            } else {
+              parts.push("## OS support dates changed, but the pull request could not be opened",
+                "Enable **Settings → Actions → General → Allow GitHub Actions to create and approve pull requests**, then re-run this workflow.");
+            }
+            parts.push(`_From the [Weekly OS support dates check](${run}) workflow._`);
+            const title = "Weekly OS support dates check needs attention";
+            const body = parts.join("\n\n");
+            const open = await github.paginate(github.rest.issues.listForRepo,
+              { owner: context.repo.owner, repo: context.repo.repo, state: "open", per_page: 100 });
+            const existing = open.find(i => i.title === title && !i.pull_request);
+            if (existing) {
+              await github.rest.issues.createComment({ owner: context.repo.owner, repo: context.repo.repo, issue_number: existing.number, body });
+            } else {
+              await github.rest.issues.create({ owner: context.repo.owner, repo: context.repo.repo, title, body });
+            }

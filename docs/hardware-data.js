@@ -1072,6 +1072,90 @@
     };
   }
 
+
+  // ── Published support dates (os-lifecycle.js, from endoflife.date) ────────
+  // Only ever a suggestion: the matcher reads the operating system and version the
+  // school recorded and finds the published release. It never changes an entry.
+  const LC_PRODUCTS = [
+    // [product id, pattern for the operating system text] - first match wins
+    ["windows-server", /windows\s*server|win\s*server/i],
+    ["windows", /windows|\bwin\s?(10|11)\b/i],
+    ["cisco-ios-xe", /ios[\s-]*xe/i],
+    ["ipados", /ipados|ipad\s*os/i],
+    ["ios", /\bios\b|iphone\s*os/i],
+    ["macos", /macos|mac\s*os|os\s*x/i],
+    ["android", /android/i],
+    ["ubuntu", /ubuntu/i],
+    ["debian", /debian/i],
+    ["fortios", /forti\s*os/i],
+    ["esxi", /esxi|vmware/i]
+  ];
+  const lcNumbers = txt => (String(txt || "").match(/\d+(?:\.\d+)*/g) || []);
+
+  function lifecycleFor(e, data, today) {
+    if (!data || !data.products || !e) return null;
+    const os = String(e.os || ""), ver = String(e.osVersion || "");
+    const hit = LC_PRODUCTS.find(([, re]) => re.test(os));
+    const prod = hit && Object.prototype.hasOwnProperty.call(data.products, hit[0]) ? data.products[hit[0]] : null;
+    if (!prod) return null;
+    const id = hit[0];
+    const rels = prod.releases;
+    const t = today || isoToday();
+    let rel = null;
+    if (id === "windows") {
+      const all = (os + " " + ver).toLowerCase();
+      const m = /\b(10|11)\b/.exec(all);
+      const h = /\b(\d{2}h[12])\b/.exec(all) || /\b(20(?:04|09)|1[0-9]09|1[0-9]03|1[0-9]07|1[0-9]09)\b/.exec(all);
+      if (!m || !h) return null;
+      const cands = rels.filter(r => { const n = r.n.toLowerCase(); return n === `${m[1]}-${h[1]}` || n === `${m[1]}-${h[1]}-e` || n === `${m[1]}-${h[1]}-w`; });
+      if (!cands.length) return null;
+      const edu = /education|enterprise/i.test(os + " " + ver);
+      const pick = cands.find(r => /-e$/.test(r.n) === edu && /-[ew]$/.test(r.n)) || cands[0];
+      // With no edition recorded, the earlier (Home or Pro) date is the safer one to show
+      rel = edu ? pick : cands.slice().sort((a, b) => String(a.d || "9999").localeCompare(String(b.d || "9999")))[0];
+    } else if (id === "windows-server") {
+      const all = (os + " " + ver).toLowerCase();
+      const y = /\b(20(?:08|12|16|19|22|25))\b/.exec(all);
+      if (!y) return null;
+      const r2 = /\br2\b/.test(all);
+      rel = rels.find(r => r.n === (r2 ? `${y[1]}-r2` : y[1]));
+    } else {
+      // Try the version field first, then numbers in the operating system text; longest prefix wins
+      const nums = lcNumbers(ver).concat(lcNumbers(os.replace(hit[1], " ")));
+      for (const n of nums) {
+        const parts = n.split(".");
+        for (let k = Math.min(parts.length, 2); k >= 1 && !rel; k--) {
+          const name = parts.slice(0, k).join(".");
+          rel = rels.find(r => r.n === name) || null;
+        }
+        if (rel) break;
+      }
+    }
+    if (!rel) return null;
+    const ended = rel.d ? rel.d < t : !!rel.e;
+    return {
+      product: id, productLabel: prod.label, release: rel.l, date: rel.d || "", ended,
+      url: prod.url, generated: data.generated || "", source: data.source || "endoflife.date"
+    };
+  }
+
+  // How the recorded support date compares with the published one:
+  //   fill   - nothing recorded and a date is published
+  //   later  - recorded date is later than the published one (worth checking)
+  //   ended  - published as ended with no date, and not marked as unsupported
+  //   ok     - recorded date is the same as, or earlier than, the published one
+  //   none   - nothing to say
+  // An earlier recorded date is fine: the register's date is "whichever is sooner".
+  function lifecycleCheck(e, lc) {
+    if (!lc) return "none";
+    const rec = validDate(e.supportEnd);
+    if (lc.date) {
+      if (!rec) return "fill";
+      return rec > lc.date ? "later" : "ok";
+    }
+    return lc.ended && e.supported !== "No" ? "ended" : "none";
+  }
+
   // Whole-register review: DfE asks for it every term
   function registerReviewDue(state, today) {
     const t = today || isoToday();
@@ -1117,6 +1201,6 @@
     TYPES, STATUSES, OWNERSHIP, QUICK_MAX, STARTER_SECTIONS, STARTERS, PREFILL_NOTE, findStarter, starterDetails, MIN_SUPPORT_YEARS, MIN_WARRANTY_YEARS,
     ST_IN_USE, ST_DISPOSED, ST_LOST, ST_RETIRED,
     blankEntry, sanitiseEntry, sanitiseState, emptyState, loadState, matchType, matchStatus,
-    evaluate, duplicates, isPlaceholder, roadmap, parseCost, summarise, registerReviewDue, ceScope, validDate, isoToday, addDays, addMonths, formatDate, ageText, newId
+    evaluate, duplicates, isPlaceholder, lifecycleFor, lifecycleCheck, roadmap, parseCost, summarise, registerReviewDue, ceScope, validDate, isoToday, addDays, addMonths, formatDate, ageText, newId
   };
 })();
