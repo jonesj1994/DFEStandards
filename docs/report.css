@@ -341,3 +341,7 @@ body {
 @media print {
   .rm-table tr, .rm-types tr { break-inside: avoid; page-break-inside: avoid; }
 }
+
+.rm-issues { list-style: none; margin: 0; padding: 0; }
+.rm-issues li { margin: 0 0 4px; }
+.rm-issues .pill { margin-right: 4px; }

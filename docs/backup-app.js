@@ -395,6 +395,8 @@
       </div>
       <h3>Disaster recovery plan</h3>
       ${planBlock}
+      <div class="bk-actions"><a class="btn btn-primary btn-sm" href="backup-report.html">Annual report for governors</a>
+        <span class="bk-muted">What is backed up, restore tests each term and the tasks still to do, ready to print or save as PDF.</span></div>
       <h3>Needs attention</h3>
       ${lists || logList ? lists + logList : `<p class="bk-muted">No backups need attention. Keep testing restores every term.</p>`}
       <h3>Recovery order</h3>
