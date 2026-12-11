@@ -301,7 +301,7 @@
     return `<section class="section about keep-together" aria-labelledby="h-about">
       <h2 id="h-about">About this report</h2>
       <div class="rounded-box"><table class="meta-table"><tbody>${facts.map(([k, v]) => `<tr><th scope="row">${esc(k)}</th><td>${esc(v)}</td></tr>`).join("")}</tbody></table></div>
-      <p class="muted">Made from each school's own self-assessment against the DfE's <em>Meeting digital and technology standards in schools and colleges</em> (${esc(STANDARDS_INDEX_URL)}), using the School Compliance Toolkit. It is not an official DfE assessment. Each school's full governors' report can be made from the Trust Overview.</p>
+      <p class="muted">Made from each school's own self-assessment against the DfE's <em>Meeting digital and technology standards in schools and colleges</em> (${esc(STANDARDS_INDEX_URL)}), using the IT Schools Compliance Toolkit. It is not an official DfE assessment. Each school's full governors' report can be made from the Trust Overview.</p>
     </section>`;
   }
 

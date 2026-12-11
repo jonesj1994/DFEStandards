@@ -37,7 +37,7 @@ module.exports = {
     "accessibility-2": ["G", "Immersive Reader, dictation and screen magnification enabled on all devices. Staff shown how to use them.", "", "SENCO", "r", "2027-06-01"],
     "accessibility-3": ["R", "Website not checked against accessibility standards; newsletters sent as image PDFs.", "Run an accessibility check on the website and send newsletters as accessible documents.", "Office Manager", "c", "2027-01-15"],
     "leadership-1": ["G", "Deputy Headteacher is the SLT digital lead. Named governor for digital technology appointed in September 2025.", "", "Headteacher", "r", "2027-09-01"],
-    "leadership-2": ["A", "Hardware register kept in a spreadsheet but last updated in March. Software register up to date.", "Move registers into the School Compliance Toolkit and update termly.", "Business Manager", "c", "2026-11-30"],
+    "leadership-2": ["A", "Hardware register kept in a spreadsheet but last updated in March. Software register up to date.", "Move registers into the IT Schools Compliance Toolkit and update termly.", "Business Manager", "c", "2026-11-30"],
     "leadership-3": ["G", "Business continuity plan includes loss of internet, MIS and cyber attack scenarios. Tested in a desk exercise in June.", "", "Headteacher", "r", "2027-06-30"],
     "leadership-4": ["A", "Digital strategy written in 2024 but not reviewed since.", "Review and update the digital strategy with governors.", "Deputy Headteacher", "c", "2027-03-31"],
     "filtering-1": ["G", "DSL has overall responsibility; IT support manages the system; roles recorded in the safeguarding policy.", "", "DSL", "r", "2027-09-01"],

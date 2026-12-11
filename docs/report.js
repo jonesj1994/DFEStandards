@@ -420,7 +420,7 @@
       <div class="rounded-box"><table class="key-table"><tbody>${KEY.map(([v, m]) => `<tr><td>${pill(v)}</td><td>${esc(m)}</td></tr>`).join("")}</tbody></table></div>
       <h3>Sources</h3>
       <ul class="sources">${sources.map(([t, u]) => `<li>${esc(t)}<br /><span class="url">${esc(u)}</span></li>`).join("")}</ul>
-      <p class="muted">This is the school's own self-assessment, made with the School Compliance Toolkit. It is not an official DfE or NCSC assessment${IS_DFE ? "" : " or certification"}.</p>
+      <p class="muted">This is the school's own self-assessment, made with the IT Schools Compliance Toolkit. It is not an official DfE or NCSC assessment${IS_DFE ? "" : " or certification"}.</p>
     </section>`;
   }
 
