@@ -195,7 +195,7 @@
           <tr><th scope="row">Report produced</th><td>${esc(fmtDate(rm.today))}</td></tr>
         </tbody></table>
       </div>
-      <p class="muted">Made from the school's own hardware register with the School Compliance Toolkit. It is a planning guide: devices often last longer or shorter than the cycle, and the Red and Amber checks in the register still apply whatever the date says.</p>
+      <p class="muted">Made from the school's own hardware register with the IT Schools Compliance Toolkit. It is a planning guide: devices often last longer or shorter than the cycle, and the Red and Amber checks in the register still apply whatever the date says.</p>
     </section>`;
   }
 

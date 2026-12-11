@@ -260,7 +260,7 @@
           <li>Ratings are worked out on ${esc(fmtDate(d.today))}, the day this report was produced, not at the end of the period.</li>
         </ul>
       </div>
-      <p class="muted">Made from the school's own backup register with the School Compliance Toolkit. It is an internal summary and not an audit. Passwords, encryption keys and recovery codes are never held in the register.</p>
+      <p class="muted">Made from the school's own backup register with the IT Schools Compliance Toolkit. It is an internal summary and not an audit. Passwords, encryption keys and recovery codes are never held in the register.</p>
     </section>`;
   }
 
