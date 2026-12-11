@@ -23,6 +23,7 @@
     "report_options_v1",       // Governors' report settings
     "trust_report_options_v1", // Trust report settings
     "hardware_report_options_v1", // Hardware replacement roadmap settings
+    "backup_report_options_v1", // Backup annual report settings
     "sidebar_collapsed_v1",    // Menu hidden or shown on the tool pages
     "trust_central_v1"         // Trust central team and central answers
   ];
