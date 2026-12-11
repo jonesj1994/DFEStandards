@@ -416,7 +416,7 @@
       <ul>
         <li><a href="dfe.html">DfE standards tracker</a>: ${link("dfe-registers")} (the asset register), ${link("dfe-devices-secure")}, ${link("dfe-devices-min")}, ${link("dfe-devices-dispose")} and ${link("dfe-licence")} (end-of-support dates).</li>
         <li><a href="ce.html">Cyber Essentials tracker</a>: Scope (scope-2, scope-4, scope-5: devices, staff BYOD and devices loaned to pupils), Firewalls (fw-2, fw-3), Secure configuration (sc-2, sc-6), Security update management (sum-1 to sum-4: supported operating systems and firmware) and Malware protection (mp-1).</li>
-        <li><a href="register.html">Software register</a>: list each operating system shown above, with its support end date.</li>
+        <li><a href="Softwareregister.html">Software register</a>: list each operating system shown above, with its support end date.</li>
       </ul>
     </div>`;
   }

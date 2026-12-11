@@ -1,6 +1,6 @@
 // Software register: field definitions, sources and compliance rules.
 //
-// Shared by register.html (register-app.js) and the home page tile (home.js),
+// Shared by Softwareregister.html (register-app.js) and the home page tile (home.js),
 // so everything here is plain data and pure functions with no page code.
 // See docs/SOFTWARE-REGISTER.md for the reasoning behind each field and rule.
 //

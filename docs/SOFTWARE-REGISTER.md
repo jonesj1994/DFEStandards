@@ -1,6 +1,6 @@
 # Software register: what it tracks and why
 
-The software register (`register.html`) records every piece of software and every cloud service a school uses, with the details that the DfE digital and technology standards, Cyber Essentials and data protection law ask schools to keep. This document lists each field, the requirement it supports (quoting the source), and the rules behind the Red/Amber/Green checks.
+The software register (`Softwareregister.html`) records every piece of software and every cloud service a school uses, with the details that the DfE digital and technology standards, Cyber Essentials and data protection law ask schools to keep. This document lists each field, the requirement it supports (quoting the source), and the rules behind the Red/Amber/Green checks.
 
 Sources were read on 5 November 2026:
 
