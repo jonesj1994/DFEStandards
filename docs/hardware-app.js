@@ -57,7 +57,7 @@
     ["nodate", "No support end date recorded", ["no-support-date"]],
     ["lcany", "Published support date to fill in or check", null],
     ["lcfill", "Blank, but a published date is available", null],
-    ["lclater", "Recorded date is later than the published one", null]
+    ["lcdiff", "Recorded date differs from the published one", null]
   ];
   // Published support dates (os-lifecycle.js); null-safe if that file did not load
   const lcOf = e => HM.lifecycleFor(e, window.OsLifecycle, today());
@@ -443,7 +443,8 @@
         <strong id="lc-banner-text"></strong>
         <span class="hw-actions">
           <button type="button" class="btn btn-secondary btn-sm" id="btn-lc-show">Show them</button>
-          <button type="button" class="btn btn-primary btn-sm" id="btn-lc-fill" hidden></button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-lc-fill" hidden></button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-lc-all" hidden></button>
         </span>
         <span class="hw-muted" id="lc-banner-src"></span>
       </div>
@@ -488,7 +489,7 @@
     if (!f) return false;
     if (!f[2]) {
       const st = lcStateOf(e);
-      return key === "lcfill" ? st === "fill" : key === "lclater" ? st === "later" : ["fill", "later", "ended"].includes(st);
+      return key === "lcfill" ? st === "fill" : key === "lcdiff" ? st === "later" || st === "earlier" : ["fill", "later", "earlier", "ended"].includes(st);
     }
     return r.reasons.some(x => f[2].includes(x.code));
   };
@@ -543,11 +544,13 @@
       const label = tag ? esc(tag) : e.serialNumber ? `S/N ${esc(e.serialNumber)}` : '<span class="hw-none">No number yet</span>';
       const dd = dupsOf(e, dm);
       const flags = (dd.assetTag.length ? '<span class="hw-dupflag">Duplicate asset number</span>' : "") + (dd.serialNumber.length ? '<span class="hw-dupflag">Duplicate serial number</span>' : "");
+      const lst = lcStateOf(e);
+      const dateFlag = lst === "later" || lst === "earlier" ? `<span class="hw-dupflag" title="The published date is ${esc(fmt(lcOf(e).date))}">Differs from published</span>` : "";
       return `<tr>
       <td class="hw-selcol"><input type="checkbox" data-select="${esc(e.id)}" ${selected.has(e.id) ? "checked" : ""} aria-label="Select ${esc(displayName(e))}" /></td>
       <td><a href="#" data-edit="${esc(e.id)}">${label}</a>${tag && e.serialNumber ? `<span class="hw-sub">S/N ${esc(e.serialNumber)}</span>` : ""}${flags}</td>
       <td class="hw-nowrap">${esc(e.type)}</td><td>${esc(makeModel(e))}</td><td>${esc(where(e))}</td><td>${esc(osText(e))}</td>
-      <td class="hw-nowrap">${esc(fmt(e.supportEnd))}</td><td class="hw-nowrap">${esc(e.status)}</td>
+      <td class="hw-nowrap">${esc(fmt(e.supportEnd))}${dateFlag}</td><td class="hw-nowrap">${esc(e.status)}</td>
       <td>${ragPill(r.rag)}${r.reasons.length ? `<span class="hw-reason-count">${plural(r.reasons.length, "issue")}</span>` : ""}</td>
       <td class="hw-row-actions"><button type="button" class="btn btn-secondary btn-sm" data-edit="${esc(e.id)}" aria-label="Edit ${esc(displayName(e))}">Edit</button></td></tr>`;
     }).join("");
@@ -771,44 +774,60 @@
   }
 
   // ── Published support dates ────────────────────────────────────────────────
+  const lcLive = e => e.status !== HM.ST_DISPOSED && e.status !== HM.ST_LOST;
   function lcCounts() {
-    let fill = 0, later = 0, ended = 0;
+    const c = { fill: 0, later: 0, earlier: 0, ended: 0 };
     reg.items.forEach(e => {
-      if (e.status === HM.ST_DISPOSED || e.status === HM.ST_LOST) return;
+      if (!lcLive(e)) return;
       const st = lcStateOf(e);
-      if (st === "fill") fill++; else if (st === "later") later++; else if (st === "ended") ended++;
+      if (st in c) c[st]++;
     });
-    return { fill, later, ended };
+    return c;
   }
   function updateLcBanner() {
     const b = $("lc-banner");
     if (!b) return;
     const d = window.OsLifecycle;
-    const { fill, later, ended } = lcCounts();
-    const n = fill + later + ended;
-    b.hidden = !d || !n || filters.support === "lcany" || filters.support === "lcfill" || filters.support === "lclater";
+    const { fill, later, earlier, ended } = lcCounts();
+    const diff = later + earlier;
+    const n = fill + diff + ended;
+    b.hidden = !d || !n || ["lcany", "lcfill", "lcdiff"].includes(filters.support);
     const bits = [];
-    if (fill) bits.push(`${plural(fill, "asset")} with no support end date have one published for their operating system`);
-    if (later) bits.push(`${plural(later, "asset")} ${later === 1 ? "has" : "have"} a recorded date later than the published one`);
+    if (fill) bits.push(`${plural(fill, "asset")} with no support end date ${fill === 1 ? "has" : "have"} one published for the operating system`);
+    if (diff) bits.push(`${plural(diff, "asset")} ${diff === 1 ? "has" : "have"} a support end date that differs from the published one`);
     if (ended) bits.push(`${plural(ended, "asset")} ${ended === 1 ? "runs" : "run"} a version published as no longer supported`);
     $("lc-banner-text").textContent = bits.join("; ") + (n ? "." : "");
-    $("lc-banner-src").textContent = d ? `Published dates from ${d.source}, checked weekly (data of ${fmt(d.generated)}). Always confirm against the manufacturer.` : "";
-    const f = $("btn-lc-fill");
-    f.hidden = !fill;
-    f.textContent = `Fill in the ${fill} blank date${fill === 1 ? "" : "s"}`;
+    $("lc-banner-src").textContent = d ? `Published dates from ${d.source}, checked weekly (data of ${fmt(d.generated)}). A date earlier than the published one can be right if the device itself stops being supported sooner. Always confirm against the manufacturer.` : "";
+    const f = $("btn-lc-fill"), a = $("btn-lc-all");
+    f.hidden = !fill || !diff;           // with only blanks, "use published" says the same thing
+    f.textContent = `Fill in only the ${fill} blank date${fill === 1 ? "" : "s"}`;
+    a.hidden = !fill && !diff;
+    a.textContent = `Use the published dates for all ${fill + diff} asset${fill + diff === 1 ? "" : "s"}`;
   }
-  async function lcFillBlanks() {
-    const targets = reg.items.filter(e => e.status !== HM.ST_DISPOSED && e.status !== HM.ST_LOST && lcStateOf(e) === "fill");
+  // overwrite: also replace dates that were entered and differ from the published one
+  async function lcApply(overwrite) {
+    const targets = reg.items.filter(e => lcLive(e) && (lcStateOf(e) === "fill" || (overwrite && ["later", "earlier"].includes(lcStateOf(e)))));
     if (!targets.length) return;
-    const choice = await ask(`Fill in ${plural(targets.length, "support end date")}?`, [
-      `The published support end date for each asset's operating system and version will be entered, but only where the support end date is empty. Dates you have already entered are never changed.`,
-      "The date is the vendor's published end of support. If the device itself stops being supported sooner, enter that date instead."
-    ], [["Fill them in", "ok", "btn-primary"], ["Cancel", "cancel"]]);
+    const blanks = targets.filter(e => lcStateOf(e) === "fill");
+    const changes = targets.filter(e => lcStateOf(e) !== "fill");
+    const lines = [];
+    if (blanks.length) lines.push(`${plural(blanks.length, "empty support end date")} will be filled in.`);
+    if (changes.length) {
+      lines.push(`${plural(changes.length, "date")} you or someone else entered will be replaced with the published date:`);
+      changes.slice(0, 8).forEach(e => lines.push(`${displayName(e)}: ${fmt(e.supportEnd)} \u2192 ${fmt(lcOf(e).date)}`));
+      if (changes.length > 8) lines.push(`...and ${changes.length - 8} more.`);
+      lines.push("An earlier date may have been right if the device itself stops being supported sooner than its software. This cannot be undone here: Export Excel first if you want a copy.");
+    } else {
+      lines.push("Dates already entered are never changed by this option.");
+    }
+    lines.push("Published dates are the vendor's end of support from endoflife.date. Confirm against the manufacturer where it matters.");
+    const choice = await ask(`Use published support dates for ${plural(targets.length, "asset")}?`, lines,
+      [[changes.length ? "Replace and fill in" : "Fill them in", "ok", "btn-primary"], ["Cancel", "cancel"]]);
     if (choice !== "ok") return;
     targets.forEach(e => { setField(e, "supportEnd", lcOf(e).date); });
     saveNow();
     renderListTable();
-    toast(`Filled in ${plural(targets.length, "support end date")}. Check the Support filter to review them.`);
+    toast(`Support end date set for ${plural(targets.length, "asset")}.`);
   }
   function updateLcPanel(e) {
     const p = $("lc-panel");
@@ -819,7 +838,7 @@
       // Nothing to prompt about; still say what was found when it agrees, so the date is trusted
       p.hidden = !(lc && st === "ok");
       p.className = "card card-body hw-info-panel";
-      p.innerHTML = lc && st === "ok" ? `<p style="margin:0" class="hw-muted">Published support end date for ${esc(lc.productLabel)} ${esc(lc.release)}: <strong>${esc(fmt(lc.date))}</strong>. The date recorded is the same or earlier, which is fine.</p>` : "";
+      p.innerHTML = lc && st === "ok" ? `<p style="margin:0" class="hw-muted">Published support end date for ${esc(lc.productLabel)} ${esc(lc.release)}: <strong>${esc(fmt(lc.date))}</strong>. It matches the date recorded.</p>` : "";
       return;
     }
     const what = `${esc(lc.productLabel)} ${esc(lc.release)}`;
@@ -829,8 +848,8 @@
     if (st === "fill") {
       p.innerHTML = `<p style="margin:0 0 6px"><strong>Published support end date for ${what}: ${esc(fmt(lc.date))}.</strong> No date is recorded for this asset.</p>
         <button type="button" class="btn btn-primary btn-sm" id="btn-lc-use">Use ${esc(fmt(lc.date))}</button> ${src}`;
-    } else if (st === "later") {
-      p.innerHTML = `<p style="margin:0 0 6px"><strong>Check the support end date.</strong> The date recorded is ${esc(fmt(e.supportEnd))}, but ${what} is published as supported until ${esc(fmt(lc.date))}. If the device itself is not supported longer than the software, keep the earlier date.</p>
+    } else if (st === "later" || st === "earlier") {
+      p.innerHTML = `<p style="margin:0 0 6px"><strong>The support end date recorded does not match the published one.</strong> It is ${esc(fmt(e.supportEnd))}, but ${what} is published as supported until ${esc(fmt(lc.date))}. ${st === "later" ? "Check the recorded date: the software is not supported for longer than the published date." : "That can be right if the device itself stops being supported sooner than its software."}</p>
         <button type="button" class="btn btn-secondary btn-sm" id="btn-lc-use">Change it to ${esc(fmt(lc.date))}</button> ${src}`;
     } else {
       p.innerHTML = `<p style="margin:0 0 6px"><strong>${what} is published as no longer supported</strong>, with no end date given.</p>
@@ -1237,7 +1256,8 @@
       c.querySelectorAll("[data-filter]").forEach(s => s.addEventListener("change", () => { filters[s.dataset.filter] = s.value; renderListTable(); }));
       $("btn-mark-checked").addEventListener("click", markShownChecked);
       $("btn-lc-show").addEventListener("click", () => { filters.support = "lcany"; navigate("list"); });
-      $("btn-lc-fill").addEventListener("click", lcFillBlanks);
+      $("btn-lc-fill").addEventListener("click", () => lcApply(false));
+      $("btn-lc-all").addEventListener("click", () => lcApply(true));
       $("btn-export-shown").addEventListener("click", () => exportExcel(true));
       $("f-incomplete").addEventListener("change", ev => { filters.incomplete = ev.target.checked; renderListTable(); });
       $("f-duplicates").addEventListener("change", ev => { filters.duplicates = ev.target.checked; renderListTable(); });
