@@ -5,8 +5,8 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <script src="guard.js"></script>
-  <title>School Compliance Toolkit</title>
-  <meta name="description" content="Help for schools, colleges and trusts to meet the DfE digital and technology standards: track progress, plan next steps and report to governors." />
+  <title>IT Schools Compliance Toolkit</title>
+  <meta name="description" content="The IT Schools Compliance Toolkit helps schools, colleges and trusts in England meet the DfE digital and technology standards, and keep the hardware, software, backup and incident records they ask for." />
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="style.css" />
   <style>
@@ -150,14 +150,32 @@
   <a class="skip-link" href="#content-start">Skip to main content</a>
   <header class="brand-bar">
     <div class="home-wrap brand-inner">
-      <a class="brand" href="index.html" aria-label="School Compliance Toolkit home">
+      <a class="brand" href="index.html" aria-label="IT Schools Compliance Toolkit home">
         <img src="favicon.svg" alt="" width="38" height="38" />
-        <span class="brand-name">School Compliance <span>Toolkit</span></span>
+        <span class="brand-name">IT Schools Compliance <span>Toolkit</span></span>
       </a>
-      <nav class="brand-nav" aria-label="On this page">
-        <a href="#how">How it works</a>
-        <a href="#find">Get started</a>
-        <a href="#tools">Tools</a>
+      <button type="button" class="hm-btn hm-toggle" id="hm-toggle" aria-expanded="false" aria-controls="hm-menu">Menu <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+      <nav aria-label="Main">
+        <ul class="hm-menu" id="hm-menu">
+          <li><button type="button" class="hm-btn" aria-expanded="false" aria-controls="hm-std">Standards <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+            <div class="hm-drop" id="hm-std">
+              <div class="hm-group">Rate and report</div>
+              <a href="dfe.html" data-feature="dfe"><strong class="hm-t">DfE Digital &amp; Technology Standards</strong><span class="hm-d">Rate every standard, set actions and print a report for governors</span></a>
+              <a href="trust.html" data-feature="trust"><strong class="hm-t">Trust Overview</strong><span class="hm-d">Bring every academy together in one view</span></a>
+              <div class="hm-group">Certification</div>
+              <a href="ce.html" data-feature="ce"><strong class="hm-t">Cyber Essentials readiness</strong><span class="hm-d">Check readiness against the NCSC requirements</span></a>
+            </div></li>
+          <li><button type="button" class="hm-btn" aria-expanded="false" aria-controls="hm-reg">Registers <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+            <div class="hm-drop" id="hm-reg">
+              <div class="hm-group">The records the standards ask for</div>
+              <a href="hardware.html" data-feature="hardware"><strong class="hm-t">Hardware and assets</strong><span class="hm-d">Every device, with a replacement roadmap</span></a>
+              <a href="Softwareregister.html" data-feature="register"><strong class="hm-t">Software</strong><span class="hm-d">Every system and licence, with support dates</span></a>
+              <a href="backup.html" data-feature="backup"><strong class="hm-t">Backup and disaster recovery</strong><span class="hm-d">What is backed up, restore tests and an annual report</span></a>
+              <a href="incidents.html" data-feature="incidents"><strong class="hm-t">Cyber incident and breach log</strong><span class="hm-d">What happened, what was done, who was told</span></a>
+            </div></li>
+          <li><a class="hm-link" href="#how">How it works</a></li>
+          <li><a class="hm-link hm-cta" href="#find">Find your school</a></li>
+        </ul>
       </nav>
     </div>
   </header>
@@ -166,10 +184,11 @@
     <div class="home-wrap hero-inner">
       <div class="hero-text">
         <p class="hero-eyebrow">For schools, colleges and trusts in England</p>
-        <h1 id="hero-title">Meet the DfE digital standards, one step at a time</h1>
-        <p class="hero-lead">See where your school stands against the Department for Education's digital and technology standards, plan what to do next, and give your governors a clear report. Simple guidance at every step.</p>
+        <h1 id="hero-title">Meet the IT Schools Compliance Toolkit</h1>
+        <p class="hero-kicker">Start with the DfE digital and technology standards.</p>
+        <p class="hero-lead">See where your school stands, plan what to do next and give your governors a clear report. Then keep the hardware, software, backup and incident records that the standards ask you to hold, all in one place.</p>
         <div class="hero-ctas">
-          <a class="btn hero-btn hero-btn-primary" href="dfe.html">Start the standards tracker &#8594;</a>
+          <a class="btn hero-btn hero-btn-primary" href="dfe.html">Start with the DfE standards &#8594;</a>
           <a class="btn hero-btn hero-btn-secondary" href="#find">Find your school</a>
         </div>
         <p class="hero-small">No sign-up needed. Your answers stay on this computer.</p>
@@ -212,29 +231,130 @@
   </section>
 
   <main class="home-wrap" id="content-start" tabindex="-1">
-    <section class="how" id="how" aria-labelledby="how-title">
-      <h2 class="section-title" id="how-title">How it works</h2>
-      <ol class="how-steps">
-        <li>
-          <span class="how-num" aria-hidden="true">1</span>
-          <h3>Find your school</h3>
-          <p>Search by name, URN or DfE number below. Your school's details are filled in for you.</p>
-        </li>
-        <li>
-          <span class="how-num" aria-hidden="true">2</span>
-          <h3>Work through the standards</h3>
-          <p>Rate each standard, note what's in place and who owns it. A built-in guide shows you what evidence to gather.</p>
-        </li>
-        <li>
-          <span class="how-num" aria-hidden="true">3</span>
-          <h3>Plan and share</h3>
-          <p>Set dates for what you're working towards, export to Excel and print a report for your governors.</p>
-        </li>
-      </ol>
+    <section class="hm-band" id="standards" aria-labelledby="standards-title">
+      <h2 class="section-title" id="standards-title">Standards</h2>
+      <p class="hm-sub">Start here. Rate your school against the DfE standards and report to governors.</p>
+      <div class="hm-feature" id="tools-live">
+        <a class="tracker-card hm-feature-card" data-feature="dfe" href="dfe.html" style="--accent: var(--dfe-blue)">
+          <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8.5l1.5 1.5L12.5 7M8 14.5l1.5 1.5 3-3M15 9h2M15 15h2"/></svg></span>
+          <h3>DfE Digital &amp; Technology Standards</h3>
+          <p>Rate your school or college against the Department for Education's digital and technology standards, including the six core standards.</p>
+          <ul>
+            <li>12 standard areas, RAG rated</li>
+            <li>Notes, recommendations and ownership</li>
+            <li>School details filled in from your school search</li>
+            <li>Print-ready report for governors</li>
+          </ul>
+          <div class="tracker-school" id="school-dfe"></div>
+          <div class="tracker-progress" id="progress-dfe"></div>
+          <span class="btn">Open the DfE standards &#8594;</span>
+        </a>
+        <div class="hm-side">
+        <a class="tracker-card hm-mini" data-feature="trust" href="trust.html" id="trust-tile" style="--accent: var(--dfe-navy)">
+          <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M5 21V10l4-3 4 3v11M13 21V6l3-2 3 2v15M8 13h2M8 17h2M15.5 10h1M15.5 14h1M15.5 18h1"/></svg></span>
+          <h3>Trust Overview</h3>
+          <p>Every academy against every standard area. For multi-academy trusts.</p>
+          <ul>
+            <li>Every academy against every standard area</li>
+            <li>Core standards, filtering and Cyber Essentials readiness</li>
+            <li>Outstanding actions and a trust Excel export</li>
+          </ul>
+          <div class="tracker-progress" id="progress-trust"></div>
+          <span class="btn">Open trust overview &#8594;</span>
+        </a>
+        <a class="tracker-card hm-mini" data-feature="ce" href="ce.html" style="--accent: var(--rag-green)">
+          <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5.5c0 4.3-2.9 7.9-7 9.5-4.1-1.6-7-5.2-7-9.5V6z"/><path d="M9 12l2 2 4-4"/></svg></span>
+          <h3>Cyber Essentials</h3>
+          <p>Readiness against the NCSC's Cyber Essentials requirements.</p>
+          <ul>
+            <li>Scope plus the five technical controls</li>
+            <li>Evidence, actions and owners</li>
+            <li>Certification and renewal dates</li>
+            <li>Print-ready report for governors</li>
+          </ul>
+          <div class="tracker-school" id="school-ce"></div>
+          <div class="tracker-progress" id="progress-ce"></div>
+          <span class="btn">Open Cyber Essentials tracker &#8594;</span>
+        </a>
+        </div>
+      </div>
+    </section>
+
+    <section class="hm-band" id="registers" aria-labelledby="registers-title">
+      <h2 class="section-title" id="registers-title">Registers</h2>
+      <p class="hm-sub">The records behind the standards. Each one checks itself and exports to Excel.</p>
+      <div class="hm-reg-grid" id="tools-registers">
+        <a class="tracker-card hm-mini" data-feature="hardware" href="hardware.html" id="hardware-register-tile" style="--accent: #1d70b8">
+          <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M3 19h18l-1.5-4h-15z"/></svg></span>
+          <h3>Hardware and Asset Register</h3>
+          <p>Every device and piece of network kit, with a replacement roadmap.</p>
+          <ul>
+            <li>Devices, network kit and where they are</li>
+            <li>Operating system support, warranty and replacement dates</li>
+            <li>Secure disposal and an Excel export</li>
+          </ul>
+          <div class="tracker-school" id="school-hardware"></div>
+          <div class="tracker-progress" id="progress-hardware"></div>
+          <span class="btn">Open hardware register &#8594;</span>
+        </a>
+        <a class="tracker-card hm-mini" data-feature="register" href="Softwareregister.html" id="software-register-tile" style="--accent: #6f72af">
+          <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M10 13l-2 2 2 2M14 13l2 2-2 2"/></svg></span>
+          <h3>Software Register</h3>
+          <p>Every system and cloud service, with licence and support dates.</p>
+          <ul>
+            <li>Licensing, support and end-of-life dates</li>
+            <li>Updates, MFA and data protection checks</li>
+            <li>Owners, renewals and an Excel export</li>
+          </ul>
+          <div class="tracker-school" id="school-register"></div>
+          <div class="tracker-progress" id="progress-register"></div>
+          <span class="btn">Open software register &#8594;</span>
+        </a>
+        <a class="tracker-card hm-mini" data-feature="backup" href="backup.html" id="backup-register-tile" style="--accent: #00703c">
+          <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.4 1.5A3.75 3.75 0 0 1 17.5 18"/><path d="M12 12v8M9 15l3-3 3 3"/></svg></span>
+          <h3>Backup and Disaster Recovery Register</h3>
+          <p>What is backed up, restore tests and an annual report for governors.</p>
+          <ul>
+            <li>Backup coverage, including offline and cloud copies</li>
+            <li>Restore test log and recovery times</li>
+            <li>Disaster recovery contacts and an Excel export</li>
+          </ul>
+          <div class="tracker-school" id="school-backup"></div>
+          <div class="tracker-progress" id="progress-backup"></div>
+          <span class="btn">Open backup register &#8594;</span>
+        </a>
+        <a class="tracker-card hm-mini" data-feature="incidents" href="incidents.html" id="incident-log-tile" style="--accent: #d4351c">
+          <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5L2.5 20h19z"/><path d="M12 10v4.5M12 17.5v.01"/></svg></span>
+          <h3>Cyber Incident and Breach Log</h3>
+          <p>Incidents, near misses and personal data breaches, and who was told.</p>
+          <ul>
+            <li>Live ICO 72-hour countdown</li>
+            <li>Report Fraud, DfE, RPA and governor reporting checks</li>
+            <li>Lessons learned, follow-up actions and an Excel export</li>
+          </ul>
+          <div class="tracker-school" id="school-incidents"></div>
+          <div class="tracker-progress" id="progress-incidents"></div>
+          <span class="btn">Open incident log &#8594;</span>
+        </a>
+        <a class="tracker-card hm-mini" data-feature="accounts" href="accounts.html" id="accounts-register-tile" style="--accent: #4c2c92">
+          <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="8" r="3.5"/><path d="M3.5 20c0-3.6 2.9-6 6.5-6 1.4 0 2.6.3 3.6.9M17 13.5a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM18.5 17l2.5 2.5M20 18.5l1-1"/></svg></span>
+          <h3>User Accounts and Access Privileges Register</h3>
+          <p>Who has access to what, and when access was last reviewed.</p>
+          <ul>
+            <li>Admin, staff, service and supplier accounts</li>
+            <li>MFA, separate admin accounts and leavers</li>
+            <li>Termly access reviews and an Excel export</li>
+          </ul>
+          <div class="tracker-school" id="school-accounts"></div>
+          <div class="tracker-progress" id="progress-accounts"></div>
+          <span class="btn">Open accounts register &#8594;</span>
+        </a>
+      </div>
     </section>
 
     <section class="find-section" id="find" aria-labelledby="find-heading">
-      <h2 class="section-title" id="find-heading">Get started</h2>
+      <h2 class="section-title" id="find-heading">Find your school</h2>
+      <p class="hm-sub">Look it up once and every tool fills in your school's details. Trusts can look up their academies too.</p>
     <div class="finder-wrap">
       <!-- Switch between the school area and the trust area (ARIA tabs pattern) -->
       <div class="area-tabs" role="tablist" aria-label="Who is using these trackers">
@@ -279,137 +399,25 @@
     </div>
     </section>
 
-    <section class="tools" id="tools" aria-labelledby="tools-title">
-      <h2 class="section-title" id="tools-title">Tools</h2>
-      <h3 class="tools-sub" id="tools-live-title">Available now</h3>
-      <div class="home-grid tools-live" id="tools-live" aria-labelledby="tools-live-title">
-        <a class="tracker-card" data-feature="dfe" href="dfe.html" style="--accent: var(--dfe-blue)">
-          <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8.5l1.5 1.5L12.5 7M8 14.5l1.5 1.5 3-3M15 9h2M15 15h2"/></svg></span>
-          <h3>DfE Digital &amp; Technology Standards</h3>
-          <p>Rate your school or college against the Department for Education's digital and technology standards, including the six core standards.</p>
-          <ul>
-            <li>12 standard areas, RAG rated</li>
-            <li>Notes, recommendations and ownership</li>
-            <li>School details filled in from your school search</li>
-            <li>Print-ready report for governors</li>
-          </ul>
-          <div class="tracker-school" id="school-dfe"></div>
-          <div class="tracker-progress" id="progress-dfe"></div>
-          <span class="btn">Open DfE tracker &#8594;</span>
-        </a>
-        <a class="tracker-card" data-feature="trust" href="trust.html" id="trust-tile" style="--accent: var(--dfe-navy)">
-          <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M5 21V10l4-3 4 3v11M13 21V6l3-2 3 2v15M8 13h2M8 17h2M15.5 10h1M15.5 14h1M15.5 18h1"/></svg></span>
-          <h3>Trust Overview</h3>
-          <p>For multi-academy trusts: bring together the tracker exports from each of your schools and see the whole trust at a glance.</p>
-          <ul>
-            <li>Every academy against every standard area</li>
-            <li>Core standards, filtering and Cyber Essentials readiness</li>
-            <li>Outstanding actions and a trust Excel export</li>
-          </ul>
-          <div class="tracker-progress" id="progress-trust"></div>
-          <span class="btn">Open trust overview &#8594;</span>
-        </a>
-      </div>
-      <div class="tools-soon-wrap" id="tools-soon-wrap">
-        <h3 class="tools-sub" id="tools-soon-title">Coming soon</h3>
-        <p class="tools-soon-intro">More tools to help with Cyber Essentials and the records the standards ask schools to keep.</p>
-        <div class="home-grid tools-soon" id="tools-soon" aria-labelledby="tools-soon-title">
-        <a class="tracker-card" data-feature="ce" href="ce.html" style="--accent: var(--rag-green)">
-          <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5.5c0 4.3-2.9 7.9-7 9.5-4.1-1.6-7-5.2-7-9.5V6z"/><path d="M9 12l2 2 4-4"/></svg></span>
-          <h3>Cyber Essentials</h3>
-          <p>Check readiness for Cyber Essentials certification against the NCSC's current requirements, with notes on how each applies in schools.</p>
-          <ul>
-            <li>Scope plus the five technical controls</li>
-            <li>Evidence, actions and owners</li>
-            <li>Certification and renewal dates</li>
-            <li>Print-ready report for governors</li>
-          </ul>
-          <div class="tracker-school" id="school-ce"></div>
-          <div class="tracker-progress" id="progress-ce"></div>
-          <span class="btn">Open Cyber Essentials tracker &#8594;</span>
-        </a>
-        <a class="tracker-card" data-feature="register" href="Softwareregister.html" id="software-register-tile" style="--accent: #6f72af">
-          <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M10 13l-2 2 2 2M14 13l2 2-2 2"/></svg></span>
-          <h3>Software Register</h3>
-          <p>Keep a record of every piece of software and cloud service your school uses, with the details the DfE cyber security standard and Cyber Essentials ask for.</p>
-          <ul>
-            <li>Licensing, support and end-of-life dates</li>
-            <li>Updates, MFA and data protection checks</li>
-            <li>Owners, renewals and an Excel export</li>
-          </ul>
-          <div class="tracker-school" id="school-register"></div>
-          <div class="tracker-progress" id="progress-register"></div>
-          <span class="btn">Open software register &#8594;</span>
-        </a>
-        <!-- TILE: hardware-register-tile (replace this whole block with a link card when the register is built) -->
-        <a class="tracker-card" data-feature="hardware" href="hardware.html" id="hardware-register-tile" style="--accent: #1d70b8">
-          <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M3 19h18l-1.5-4h-15z"/></svg></span>
-          <h3>Hardware and Asset Register</h3>
-          <p>Record every device and piece of network equipment, with the details the DfE standards and Cyber Essentials ask for.</p>
-          <ul>
-            <li>Devices, network kit and where they are</li>
-            <li>Operating system support, warranty and replacement dates</li>
-            <li>Secure disposal and an Excel export</li>
-          </ul>
-          <div class="tracker-school" id="school-hardware"></div>
-          <div class="tracker-progress" id="progress-hardware"></div>
-          <span class="btn">Open hardware register &#8594;</span>
-        </a>
-        <!-- END TILE: hardware-register-tile -->
-        <!-- TILE: accounts-register-tile (built: see accounts.html) -->
-        <a class="tracker-card" data-feature="accounts" href="accounts.html" id="accounts-register-tile" style="--accent: #4c2c92">
-          <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="8" r="3.5"/><path d="M3.5 20c0-3.6 2.9-6 6.5-6 1.4 0 2.6.3 3.6.9M17 13.5a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM18.5 17l2.5 2.5M20 18.5l1-1"/></svg></span>
-          <h3>User Accounts and Access Privileges Register</h3>
-          <p>Keep track of who has access to what, especially administrator and third-party accounts, and when access was last reviewed.</p>
-          <ul>
-            <li>Admin, staff, service and supplier accounts</li>
-            <li>MFA, separate admin accounts and leavers</li>
-            <li>Termly access reviews and an Excel export</li>
-          </ul>
-          <div class="tracker-school" id="school-accounts"></div>
-          <div class="tracker-progress" id="progress-accounts"></div>
-          <span class="btn">Open accounts register &#8594;</span>
-        </a>
-        <!-- END TILE: accounts-register-tile -->
-        <!-- TILE: backup-register-tile (replace this whole block with a link card when the register is built) -->
-        <a class="tracker-card" data-feature="backup" href="backup.html" id="backup-register-tile" style="--accent: #00703c">
-          <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.4 1.5A3.75 3.75 0 0 1 17.5 18"/><path d="M12 12v8M9 15l3-3 3 3"/></svg></span>
-          <h3>Backup and Disaster Recovery Register</h3>
-          <p>Record what is backed up, where and how often, and log restore tests, so you know you can recover after an incident.</p>
-          <ul>
-            <li>Backup coverage, including offline and cloud copies</li>
-            <li>Restore test log and recovery times</li>
-            <li>Disaster recovery contacts and an Excel export</li>
-          </ul>
-          <div class="tracker-school" id="school-backup"></div>
-          <div class="tracker-progress" id="progress-backup"></div>
-          <span class="btn">Open backup register &#8594;</span>
-        </a>
-        <!-- END TILE: backup-register-tile -->
-        <!-- TILE: incident-log-tile (replace this whole block with a link card when the register is built) -->
-        <a class="tracker-card" data-feature="incidents" href="incidents.html" id="incident-log-tile" style="--accent: #d4351c">
-          <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5L2.5 20h19z"/><path d="M12 10v4.5M12 17.5v.01"/></svg></span>
-          <h3>Cyber Incident and Breach Log</h3>
-          <p>Log cyber incidents, near misses and personal data breaches, what was done, and who was told and when, as the DfE cyber security standard and UK GDPR ask.</p>
-          <ul>
-            <li>Live ICO 72-hour countdown</li>
-            <li>Report Fraud, DfE, RPA and governor reporting checks</li>
-            <li>Lessons learned, follow-up actions and an Excel export</li>
-          </ul>
-          <div class="tracker-school" id="school-incidents"></div>
-          <div class="tracker-progress" id="progress-incidents"></div>
-          <span class="btn">Open incident log &#8594;</span>
-        </a>
-        <!-- END TILE: incident-log-tile -->
-        </div>
-      </div>
-    </section>
-
-    <section class="reset-area" aria-labelledby="reset-title">
-      <h2 id="reset-title">Clear all data</h2>
-      <p>Start again from scratch: removes everything this toolkit has saved in this browser. Export anything you want to keep to Excel first.</p>
-      <button type="button" class="btn btn-danger" id="reset-btn">Clear all data</button>
-      <p class="reset-status" id="reset-status" role="status" aria-live="polite"></p>
+    <section class="how" id="how" aria-labelledby="how-title">
+      <h2 class="section-title" id="how-title">How it works</h2>
+      <ol class="how-steps">
+        <li>
+          <span class="how-num" aria-hidden="true">1</span>
+          <h3>Find your school</h3>
+          <p>Search by name, URN or DfE number in the box above. Your school's details are filled in for you.</p>
+        </li>
+        <li>
+          <span class="how-num" aria-hidden="true">2</span>
+          <h3>Work through the standards</h3>
+          <p>Rate each standard, note what's in place and who owns it. A built-in guide shows you what evidence to gather.</p>
+        </li>
+        <li>
+          <span class="how-num" aria-hidden="true">3</span>
+          <h3>Plan and share</h3>
+          <p>Set dates for what you're working towards, export to Excel and print a report for your governors.</p>
+        </li>
+      </ol>
     </section>
 
     <dialog id="reset-dialog" aria-labelledby="reset-dialog-title" aria-describedby="reset-dialog-body">
@@ -435,7 +443,7 @@
     <div class="home-wrap footer-inner">
       <div class="footer-brand">
         <img src="favicon.svg" alt="" width="30" height="30" />
-        <span>School Compliance Toolkit</span>
+        <span>IT Schools Compliance Toolkit</span>
       </div>
       <p>An independent toolkit to help schools, colleges and trusts. It is not affiliated with, or endorsed by, the Department for Education or the National Cyber Security Centre.</p>
       <p>Your data is stored only in this browser and is never sent to us. Export to Excel to keep a copy or share it.</p>
@@ -444,10 +452,12 @@
         <a href="https://www.ncsc.gov.uk/cyberessentials/overview" target="_blank" rel="noopener">Cyber Essentials (NCSC)</a> &middot;
         <a href="https://get-information-schools.service.gov.uk/" target="_blank" rel="noopener">Get Information About Schools (DfE)</a>.
         Contains public sector information licensed under the Open Government Licence v3.0.</p>
+      <p class="hm-reset"><button type="button" class="hm-link-btn" id="reset-btn">Clear all saved data</button> <span class="reset-status" id="reset-status" role="status" aria-live="polite"></span></p>
     </div>
   </footer>
 
   <script src="features.js"></script>
+  <script src="home-menu.js"></script>
   <script src="school-lookup.js"></script>
   <script src="register-data.js"></script>
   <script src="home-trust.js" defer></script>
