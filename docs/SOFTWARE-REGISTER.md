@@ -159,6 +159,7 @@ Thresholds are constants in `register-data.js` (`THRESHOLDS`):
 5. A cloud service whose backup is blank, "Not sure" or "No".
 6. A cloud service holding personal data where the storage location is blank or "Not sure", or is outside the UK and EU without the transfer confirmed as compliant.
 7. No business owner, or no technical owner.
+8. No type recorded. The type decides which checks apply (MFA, backup and data location are checked for cloud services), so a blank type would otherwise skip them without saying so. About a third of the Quick add list (for example the filtering and monitoring products) leaves the type blank on purpose, because the same product can be installed or cloud-based; set it on each item.
 
 Amber rules 3 and 6 were added to the brief's list because the sources ask for the information (licence status; data location) and leaving it blank should not look Green.
 
@@ -177,7 +178,17 @@ Amber rules 3 and 6 were added to the brief's list because the sources ask for t
 - Saved in the browser under `localStorage` key `software_register_v1` (schema version 1). It is loaded field by field: unknown fields are dropped, option fields keep only listed values, dates must be real `YYYY-MM-DD` dates, text is capped at 20,000 characters, ids must be simple strings, and the register holds up to 2,000 items.
 - **Excel export** sheets: *Info* (school, URN, export date, counts), *Register* (one row per item, one column per field, plus Check and Reasons), *Needs attention*, *Field guide* (every field, what it means, the requirement and source links, and the check rules), and a hidden *_software_register* sheet holding the whole register as JSON in 30,000-character chunks (row 1: marker `software-register-snapshot`, schema version, number of chunks), following the `_assessment` pattern in `assessment-model.js`.
 - **Excel import** uses `AssessmentModel.checkImportFile` (`.xlsx` only, 10 MB limit) and `AssessmentModel.SAFE_XLSX_READ`. It reads the hidden sheet first, then falls back to the visible Register sheet (matching columns by label, and converting Excel date numbers and dd/mm/yyyy dates). DfE and Cyber Essentials tracker exports are refused with a message saying which tracker to use. The user chooses **Merge** (items with the same ID, or the same name and vendor, are updated; others are added) or **Replace**.
-- **CSV import** (Quick add page): columns Name, Vendor, Category; items already in the register with the same name and vendor are skipped; an unknown category becomes Other.
+- **CSV import** (Quick add page): **Download a blank CSV template** gives a heading row (Name, Vendor or supplier, Category, Type, Business owner, Technical owner, Licence status, Renewal or expiry date, Vendor support end date), saved as UTF-8 with a byte order mark so Excel reads it. Only Name is needed. Columns are found by heading, so the older three-column file (Name, Vendor, Category) still works. Items already in the register with the same name and vendor are skipped; an unknown category becomes Other; a type or licence status that is not one of the listed values, or a date that is not a real date (31/12/2027 and 2027-12-31 are both accepted), is left blank.
+
+## Working with the list
+
+- **Back and Forward buttons.** Each page has its own address (`Softwareregister.html#/list`, `#/quick`, `#/edit/<id>`, `#/fill`, and so on), so the browser's Back and Forward buttons move between the register's pages and a page can be reloaded or bookmarked. Previous and Next on the edit page, and deleting an item, replace the current history entry rather than adding one. The page was `register.html`; that address still redirects.
+- **Selecting and changing many at once.** Tick rows in the software list (or the box in the heading for everything shown) to set one field for all of them (for example Technical owner or Licence status) or delete them. A change only ever reaches items that are shown and ticked, asks for confirmation, and skips items the question does not apply to (for example MFA on installed software).
+- **Details still to fill in.** A filter for items with no type, owner, support date or confirmed licence, or with backup or data location unknown. The edit page's **Next with details to fill in** jumps to the next such item in the list.
+- **Same name and vendor.** Items sharing a name and vendor are flagged in the list, with a banner and a filter. It does not change the Red, Amber or Green result.
+- **Fill in key details.** One table for vendor, business owner, technical owner, licence status, renewal date and support end date, following the list's filters; Enter moves down a column.
+- **Edit page.** Previous, Next and Next with details to fill in follow the list as it was when the item was opened. The "Why" source links are hidden until **Show where each question comes from** is selected. The buttons stay at the bottom of the screen.
+- **Export the software shown.** Saves only the rows the list is showing, with the filters used written on the Info sheet, as a report. It has no restore data, so it cannot be imported back; **Export Excel** at the top is still the full backup.
 
 ## Not confirmed from the sources
 
