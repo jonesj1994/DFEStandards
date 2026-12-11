@@ -876,6 +876,84 @@
   }
 
   // The plain-English rules, for the page and the export
+
+  // ── Published support dates (os-lifecycle.js, from endoflife.date) ────────
+  // Only ever a suggestion: matches an item's name and product or version to a
+  // published release. Cloud services are skipped (they have no end date to
+  // match). Never changes an entry.
+  const LC_PATTERNS = [
+    ["windows-server", /windows\s*server|win\s*server/i],
+    ["windows", /\bwindows\b|\bwin\s?(10|11)\b/i],
+    ["macos", /macos|mac\s*os|os\s*x/i],
+    ["ubuntu", /ubuntu/i],
+    ["debian", /debian/i],
+    ["veeam-backup-and-replication", /veeam/i],
+    // Office, but not Microsoft 365 or Office 365 (subscriptions that stay current)
+    ["office", /\boffice\b(?!\s*365)|\bmicrosoft\s+office\b/i]
+  ];
+  const lcNumbers = txt => (String(txt || "").match(/\d+(?:\.\d+)*/g) || []);
+
+  function lifecycleFor(e, data, today) {
+    if (!data || !data.products || !e || isCloud(e)) return null;
+    const label = String(e.name || "") + " " + String(e.product || "");
+    if (/365/.test(label) && /office|microsoft/i.test(label)) return null;
+    const hit = LC_PATTERNS.find(([, re]) => re.test(label));
+    const prod = hit && Object.prototype.hasOwnProperty.call(data.products, hit[0]) ? data.products[hit[0]] : null;
+    if (!prod) return null;
+    const id = hit[0], rels = prod.releases, t = today || isoToday();
+    const all = label.toLowerCase();
+    let rel = null;
+    if (id === "windows") {
+      const m = /\b(10|11)\b/.exec(all);
+      const h = /\b(\d{2}h[12])\b/.exec(all);
+      if (!m) return null;
+      if (h) {
+        const cands = rels.filter(r => { const n = r.n.toLowerCase(); return n === `${m[1]}-${h[1]}` || n === `${m[1]}-${h[1]}-e` || n === `${m[1]}-${h[1]}-w`; });
+        if (!cands.length) return null;
+        const edu = /education|enterprise/i.test(all);
+        rel = edu ? (cands.find(r => /-e$/.test(r.n)) || cands[0])
+          : cands.slice().sort((a, b) => String(a.d || "9999").localeCompare(String(b.d || "9999")))[0];
+      } else if (m[1] === "10" && !/ltsc|ltsb|iot/i.test(all)) {
+        // Windows 10 with no version: 22H2 was the last, and every other version ended before it
+        rel = rels.find(r => r.n === "10-22h2") || null;
+      }
+    } else if (id === "windows-server") {
+      const y = /\b(20(?:08|12|16|19|22|25))\b/.exec(all);
+      if (!y) return null;
+      rel = rels.find(r => r.n === (/\br2\b/.test(all) ? `${y[1]}-r2` : y[1]));
+    } else if (id === "office") {
+      const y = /\b(20(?:03|07|10|13|16|19|21|24))\b/.exec(all);
+      if (!y) return null;
+      rel = (/ltsc/.test(all) && rels.find(r => r.n === `${y[1]}-ltsc`)) || rels.find(r => r.n === y[1]);
+    } else {
+      // Version from the product field first, then the name; longest prefix wins (12.1 then 12)
+      const nums = lcNumbers(e.product).concat(lcNumbers(String(e.name || "").replace(hit[1], " ")));
+      for (const n of nums) {
+        const parts = n.split(".");
+        for (let k = Math.min(parts.length, 2); k >= 1 && !rel; k--) rel = rels.find(r => r.n === parts.slice(0, k).join(".")) || null;
+        if (rel) break;
+      }
+    }
+    if (!rel) return null;
+    return {
+      product: id, productLabel: prod.label, release: rel.l, date: rel.d || "", ended: rel.d ? rel.d < t : !!rel.e,
+      url: prod.url, generated: data.generated || "", source: data.source || "endoflife.date"
+    };
+  }
+
+  // How the recorded vendor support end date compares with the published one:
+  //   fill (blank, date published), later / earlier (differs), ok (same),
+  //   ended (published as ended with no date, and not marked unsupported), none
+  function lifecycleCheck(e, lc) {
+    if (!lc) return "none";
+    const rec = validDate(e.supportEnd);
+    if (lc.date) {
+      if (!rec) return "fill";
+      return rec > lc.date ? "later" : rec < lc.date ? "earlier" : "ok";
+    }
+    return lc.ended && e.supported !== "No" ? "ended" : "none";
+  }
+
   const RULES = {
     Red: [
       "In use but unsupported: marked as not supported, or past the vendor support end date.",
@@ -903,6 +981,6 @@
     STATE_KEY, SCHEMA_VERSION, MAX_ITEMS, THRESHOLDS, SOURCES, GROUPS, FIELDS, FIELD_BY_KEY, RULES,
     CATEGORIES, TYPES, CLOUD_TYPES, STATUSES, STARTERS, STARTER_SECTIONS, starterDetails, PREFILL_NOTE, SUPPORTED_ROLLING,
     isCloud, onDevice, blankEntry, sanitiseEntry, sanitiseState, emptyState, loadState,
-    evaluate, summarise, validDate, isoToday, addDays, addMonths, formatDate, newId
+    evaluate, lifecycleFor, lifecycleCheck, summarise, validDate, isoToday, addDays, addMonths, formatDate, newId
   };
 })();

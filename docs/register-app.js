@@ -38,7 +38,7 @@
   let reg = RM.emptyState();
   let view = "dashboard";
   let editId = null;
-  const BLANK_FILTERS = Object.freeze({ q: "", category: "", type: "", status: "", rag: "", incomplete: false, duplicates: false });
+  const BLANK_FILTERS = Object.freeze({ q: "", category: "", type: "", status: "", rag: "", support: "", incomplete: false, duplicates: false });
   let filters = Object.assign({}, BLANK_FILTERS);
   let selected = new Set();           // item ids ticked in the list
   let navOrder = [];                  // ids the edit page's Previous / Next walk through
@@ -48,6 +48,19 @@
   const plural = (n, one, many) => `${n} ${n === 1 ? one : (many || one + "s")}`;
   // Reasons that mean "a detail still needs filling in" (used by the filter and Next incomplete)
   const INCOMPLETE_CODES = ["no-type", "no-support-date", "no-owner", "licence-unknown", "backup-unknown", "location-unknown"];
+  // Published support dates (os-lifecycle.js, from endoflife.date); null-safe if that file did not load
+  const SUPPORT_FILTERS = [
+    ["lcany", "Published date to fill in or check"],
+    ["lcfill", "Blank, but a published date is available"],
+    ["lcdiff", "Recorded date differs from the published one"]
+  ];
+  const lcOf = e => RM.lifecycleFor(e, window.OsLifecycle, today());
+  const lcStateOf = e => RM.lifecycleCheck(e, lcOf(e));
+  const lcLive = e => e.status !== "Removed";
+  const lcMatch = (e, key) => {
+    const st = lcStateOf(e);
+    return key === "lcfill" ? st === "fill" : key === "lcdiff" ? st === "later" || st === "earlier" : ["fill", "later", "earlier", "ended"].includes(st);
+  };
   const isIncomplete = r => r.reasons.some(x => INCOMPLETE_CODES.includes(x.code));
   let sort = { key: "name", dir: 1 };
   let saveTimer = null;
@@ -359,6 +372,7 @@
       (!filters.type || e.type === filters.type) &&
       (!filters.status || e.status === filters.status) &&
       (!filters.rag || r.rag === filters.rag) &&
+      (!filters.support || lcMatch(e, filters.support)) &&
       (!dups || dups.has(e.id)) &&
       (!filters.incomplete || isIncomplete(r)));
   }
@@ -418,6 +432,17 @@
           <select id="f-status" data-filter="status">${opt(RM.STATUSES, filters.status, "All statuses")}</select></div>
         <div class="form-field"><label for="f-rag">Check</label>
           <select id="f-rag" data-filter="rag">${opt(["Red", "Amber", "Green", "Removed"], filters.rag, "All results")}</select></div>
+        <div class="form-field"><label for="f-support">Support date</label>
+          <select id="f-support" data-filter="support"><option value="">Any</option>${SUPPORT_FILTERS.map(([k, l]) => `<option value="${k}" ${filters.support === k ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
+      </div>
+      <div class="card card-body reg-banner" id="lc-banner" role="status" hidden>
+        <strong id="lc-banner-text"></strong>
+        <span class="reg-actions">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-lc-show">Show them</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-lc-fill" hidden></button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-lc-all" hidden></button>
+        </span>
+        <span class="reg-muted" id="lc-banner-src"></span>
       </div>
       <div class="card card-body reg-banner" id="dup-banner" role="status" hidden>
         <strong id="dup-banner-text"></strong>
@@ -445,6 +470,7 @@
     const rows = shownRows();
     const dups = dupIds();
     $("list-count").textContent = `Showing ${rows.length} of ${plural(reg.items.length, "item")}.`;
+    updateLcBanner();
     $("dup-banner").hidden = !dups.size || filters.duplicates;
     $("dup-banner-text").textContent = dups.size ? `${plural(dups.size, "item")} share a name and vendor with another item.` : "";
     const head = `<th scope="col" class="reg-selcol"><input type="checkbox" id="sel-all" aria-label="Select all ${rows.length} items shown" /></th>` +
@@ -457,7 +483,7 @@
       <td class="reg-selcol"><input type="checkbox" data-select="${esc(e.id)}" ${selected.has(e.id) ? "checked" : ""} aria-label="Select ${esc(displayName(e))}" /></td>
       <td><a href="#" data-edit="${esc(e.id)}">${esc(displayName(e))}</a>${dups.has(e.id) ? '<span class="reg-dupflag">Same name and vendor as another</span>' : ""}</td>
       <td>${esc(e.vendor)}</td><td>${esc(e.category)}</td><td class="reg-type">${esc(e.type) || '<span class="reg-none">Not set</span>'}</td><td class="reg-nowrap">${esc(e.status)}</td>
-      <td class="reg-nowrap">${esc(fmt(e.supportEnd))}</td><td class="reg-nowrap">${esc(fmt(e.renewalDate))}</td>
+      <td class="reg-nowrap">${esc(fmt(e.supportEnd))}${lcStateOf(e) === "later" || lcStateOf(e) === "earlier" ? `<span class="reg-dupflag" title="The published date is ${esc(fmt(lcOf(e).date))}">Differs from published</span>` : ""}</td><td class="reg-nowrap">${esc(fmt(e.renewalDate))}</td>
       <td>${ragPill(r.rag)}${r.reasons.length ? `<span class="reg-reason-count">${plural(r.reasons.length, "issue")}</span>` : ""}</td>
       <td class="reg-row-actions"><button type="button" class="btn btn-secondary btn-sm" data-edit="${esc(e.id)}" aria-label="Edit ${esc(displayName(e))}">Edit</button></td></tr>`).join("");
     $("list-table").innerHTML = `<table class="summary-table reg-table"><thead><tr>${head}</tr></thead>
@@ -541,6 +567,86 @@
     saveNow();
     renderListTable();
     toast(`Deleted ${plural(ids.size, "item")}.`);
+  }
+
+  // ── Published support dates ────────────────────────────────────────────────
+  function lcCounts() {
+    const c = { fill: 0, later: 0, earlier: 0, ended: 0 };
+    reg.items.forEach(e => { if (lcLive(e)) { const st = lcStateOf(e); if (st in c) c[st]++; } });
+    return c;
+  }
+  function updateLcBanner() {
+    const b = $("lc-banner");
+    if (!b) return;
+    const d = window.OsLifecycle;
+    const { fill, later, earlier, ended } = lcCounts();
+    const diff = later + earlier, n = fill + diff + ended;
+    b.hidden = !d || !n || !!filters.support;
+    const bits = [];
+    if (fill) bits.push(`${plural(fill, "item")} with no vendor support end date ${fill === 1 ? "has" : "have"} one published`);
+    if (diff) bits.push(`${plural(diff, "item")} ${diff === 1 ? "has" : "have"} a support end date that differs from the published one`);
+    if (ended) bits.push(`${plural(ended, "item")} ${ended === 1 ? "is" : "are"} published as no longer supported`);
+    $("lc-banner-text").textContent = bits.join("; ") + (n ? "." : "");
+    $("lc-banner-src").textContent = d ? `Published dates from ${d.source}, checked weekly (data of ${fmt(d.generated)}), for Windows, Windows Server, macOS, Ubuntu, Debian, Microsoft Office and Veeam. A date earlier than the published one can be right if the product is supported for less time than that. Always confirm against the vendor.` : "";
+    const f = $("btn-lc-fill"), a = $("btn-lc-all");
+    f.hidden = !fill || !diff;
+    f.textContent = `Fill in only the ${fill} blank date${fill === 1 ? "" : "s"}`;
+    a.hidden = !fill && !diff;
+    a.textContent = `Use the published dates for all ${fill + diff} item${fill + diff === 1 ? "" : "s"}`;
+  }
+  // overwrite: also replace dates that were entered and differ from the published one
+  async function lcApply(overwrite) {
+    const targets = reg.items.filter(e => lcLive(e) && (lcStateOf(e) === "fill" || (overwrite && ["later", "earlier"].includes(lcStateOf(e)))));
+    if (!targets.length) return;
+    const blanks = targets.filter(e => lcStateOf(e) === "fill");
+    const changes = targets.filter(e => lcStateOf(e) !== "fill");
+    const lines = [];
+    if (blanks.length) lines.push(`${plural(blanks.length, "empty support end date")} will be filled in.`);
+    if (changes.length) {
+      lines.push(`${plural(changes.length, "date")} already entered will be replaced with the published date:`);
+      changes.slice(0, 8).forEach(e => lines.push(`${displayName(e)}: ${fmt(e.supportEnd)} \u2192 ${fmt(lcOf(e).date)}`));
+      if (changes.length > 8) lines.push(`...and ${changes.length - 8} more.`);
+      lines.push("An earlier date may have been right if the product is supported for less time than that. This cannot be undone here: Export Excel first if you want a copy.");
+    } else {
+      lines.push("Dates already entered are never changed by this option.");
+    }
+    lines.push("Published dates come from endoflife.date. Confirm against the vendor where it matters.");
+    const choice = await ask(`Use published support dates for ${plural(targets.length, "item")}?`, lines,
+      [[changes.length ? "Replace and fill in" : "Fill them in", "ok", "btn-primary"], ["Cancel", "cancel"]]);
+    if (choice !== "ok") return;
+    targets.forEach(e => { setField(e, "supportEnd", lcOf(e).date); });
+    saveNow();
+    renderListTable();
+    toast(`Support end date set for ${plural(targets.length, "item")}.`);
+  }
+  function updateLcPanel(e) {
+    const p = $("lc-panel");
+    if (!p) return;
+    const lc = lcOf(e);
+    const st = RM.lifecycleCheck(e, lc);
+    if (!lc || st === "none" || st === "ok") {
+      p.hidden = !(lc && st === "ok");
+      p.className = "card card-body reg-info-panel";
+      p.innerHTML = lc && st === "ok" ? `<p style="margin:0" class="reg-muted">Published support end date for ${esc(lc.productLabel)} ${esc(lc.release)}: <strong>${esc(fmt(lc.date))}</strong>. It matches the date recorded.</p>` : "";
+      return;
+    }
+    const what = `${esc(lc.productLabel)} ${esc(lc.release)}`;
+    const src = `<span class="reg-muted">Source: <a href="${esc(lc.url)}" target="_blank" rel="noopener noreferrer">${esc(lc.source)}</a>, data of ${esc(fmt(lc.generated))}. Confirm against the vendor.</span>`;
+    p.className = "card card-body reg-banner";
+    p.hidden = false;
+    if (st === "fill") {
+      p.innerHTML = `<p style="margin:0 0 6px"><strong>Published support end date for ${what}: ${esc(fmt(lc.date))}.</strong> No date is recorded for this item.</p>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-lc-use">Use ${esc(fmt(lc.date))}</button> ${src}`;
+    } else if (st === "later" || st === "earlier") {
+      p.innerHTML = `<p style="margin:0 0 6px"><strong>The support end date recorded does not match the published one.</strong> It is ${esc(fmt(e.supportEnd))}, but ${what} is published as supported until ${esc(fmt(lc.date))}. ${st === "later" ? "Check the recorded date: the product is not supported for longer than the published date." : "That can be right if this product is supported for less time than that."}</p>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-lc-use">Change it to ${esc(fmt(lc.date))}</button> ${src}`;
+    } else {
+      p.innerHTML = `<p style="margin:0 0 6px"><strong>${what} is published as no longer supported</strong>, with no end date given.</p>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-lc-no">Mark as not supported</button> ${src}`;
+    }
+    const use = $("btn-lc-use"), no = $("btn-lc-no");
+    if (use) use.addEventListener("click", () => { setField(e, "supportEnd", lc.date); saveNow(); render(); toast("Support end date updated. Check it against the product."); });
+    if (no) no.addEventListener("click", () => { setField(e, "supported", "No"); saveNow(); render(); toast('Marked as "not supported".'); });
   }
 
   // ── Fill in key details ────────────────────────────────────────────────────
@@ -647,6 +753,7 @@
         <span class="reg-muted" style="margin-left:8px">Only empty fields are filled in. Check them afterwards.</span>
       </div>
       <div id="rag-panel" class="card card-body reg-rag-panel" aria-live="polite"></div>
+      <div id="lc-panel" class="card card-body reg-banner" aria-live="polite" hidden></div>
       ${groups}
       <div class="reg-actions reg-sticky-actions" id="edit-actions">
         <a href="#" class="btn btn-primary" data-view="list">Done</a>
@@ -968,6 +1075,9 @@
       $("f-duplicates").addEventListener("change", ev => { filters.duplicates = ev.target.checked; renderListTable(); });
       c.querySelectorAll("[data-show-dups]").forEach(b => b.addEventListener("click", () => { filters = Object.assign({}, BLANK_FILTERS, { duplicates: true }); navigate("list"); }));
       $("btn-export-shown").addEventListener("click", () => exportExcel(true));
+      $("btn-lc-show").addEventListener("click", () => { filters.support = "lcany"; navigate("list"); });
+      $("btn-lc-fill").addEventListener("click", () => lcApply(false));
+      $("btn-lc-all").addEventListener("click", () => lcApply(true));
       const bf = $("bulk-field");
       const setBulkValue = () => { $("bulk-value-wrap").innerHTML = bulkValueInput(bf.value); };
       bf.addEventListener("change", setBulkValue);
@@ -1023,6 +1133,7 @@
           if (RM.FIELD_BY_KEY[key].type === "url") $("preview-" + key).innerHTML = linkPreview(e[key]);
           updateVisibility(e);
           updateRagPanel(e);
+          updateLcPanel(e);
           updatePrefill();
           save();
         };
@@ -1030,6 +1141,7 @@
       });
       updateVisibility(e);
       updateRagPanel(e);
+      updateLcPanel(e);
     }
 
     if (view === "fill") {
@@ -1144,6 +1256,7 @@
     const bits = [];
     if (filters.q.trim()) bits.push(`Search: "${filters.q.trim()}"`);
     [["category", "Category"], ["type", "Type"], ["status", "Status"], ["rag", "Check"]].forEach(([k, l]) => { if (filters[k]) bits.push(`${l}: ${filters[k]}`); });
+    if (filters.support) bits.push("Support date: " + SUPPORT_FILTERS.find(x => x[0] === filters.support)[1]);
     if (filters.duplicates) bits.push("Only software with the same name and vendor as another");
     if (filters.incomplete) bits.push("Only software with details still to fill in");
     return bits.length ? bits.join("; ") : "None (every item)";

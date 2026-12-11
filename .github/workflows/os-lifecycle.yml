@@ -1,5 +1,5 @@
-# Weekly refresh of the published operating system and firmware support dates
-# used by the hardware register (docs/os-lifecycle.js, from endoflife.date).
+# Weekly refresh of the published operating system, firmware and software support dates
+# used by the hardware and software registers (docs/os-lifecycle.js, from endoflife.date).
 # - If the data changed, opens (or updates) a pull request. Nothing goes live until it is merged.
 # - If a product could not be fetched or looks wrong, nothing is written and an issue is opened.
 name: Weekly OS support dates check
