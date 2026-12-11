@@ -960,6 +960,114 @@
     return out;
   }
 
+  // ── Replacement roadmap ──────────────────────────────────────────────────
+  // When each device should be replaced, for the Replacement roadmap report.
+  // A device is due for replacement on the EARLIEST of:
+  //   - its age start date plus the refresh cycle (5 years unless changed),
+  //     where the age starts at the "date made or first used" if recorded,
+  //     otherwise the purchase date (as the register's Age does);
+  //   - the end of support for its operating system or firmware (or today, if
+  //     it is marked as no longer supported);
+  //   - the end of its lease (leased devices only).
+  // The register's own "Next review or replacement due" date is shown beside
+  // the result by the report but never changes it. Pure function: no page code.
+  const ROADMAP_YEARS_AHEAD = 5;            // this academic year and the next five
+  const CYCLE_DEFAULT = 5, CYCLE_MIN = 1, CYCLE_MAX = 15;
+
+  // "£549" or "1,200.50" (plain amounts only). Anything else ("Leased", "£549 + VAT") is not a price.
+  function parseCost(v) {
+    const m = /^£?\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?$/.exec(String(v == null ? "" : v).trim());
+    return m ? Number(m[1].replace(/,/g, "") + (m[2] || "")) : null;
+  }
+  function monthsBetween(a, b) {
+    const x = ISO_RE.exec(a || ""), y = ISO_RE.exec(b || "");
+    if (!x || !y || a > b) return 0;
+    return (+y[1] - +x[1]) * 12 + (+y[2] - +x[2]) - (+y[3] < +x[3] ? 1 : 0);
+  }
+  // The year (academic or financial) a date falls in: the calendar year it starts in
+  function yearOf(iso, startMonth) {
+    const m = ISO_RE.exec(iso);
+    return +m[2] >= startMonth ? +m[1] : +m[1] - 1;
+  }
+  const yearLabel = y => `${y}/${String((y + 1) % 100).padStart(2, "0")}`;
+
+  function roadmap(state, today, options) {
+    const t = today || isoToday();
+    const o = options || {};
+    const cycle = Number.isInteger(+o.cycleYears) && +o.cycleYears >= CYCLE_MIN && +o.cycleYears <= CYCLE_MAX ? +o.cycleYears : CYCLE_DEFAULT;
+    const startMonth = +o.yearStartMonth === 4 ? 4 : 9;
+    const items = (state && state.items) || [];
+    const dups = duplicates(items);
+    const cur = yearOf(t, startMonth);
+
+    // Columns: replace now, this year and the next five, later
+    const buckets = [{ key: "now", label: "Replace now" }];
+    for (let i = 0; i <= ROADMAP_YEARS_AHEAD; i++) {
+      const y = cur + i;
+      buckets.push({ key: "y" + y, label: yearLabel(y), year: y, from: `${y}-${String(startMonth).padStart(2, "0")}-01` });
+    }
+    buckets.push({ key: "later", label: "Later" });
+    buckets.forEach(b => { b.items = []; b.cost = 0; b.priced = 0; b.unpriced = 0; });
+    const bucketOf = (due, basis) => {
+      if (due < t || basis === "unsupported") return buckets[0];
+      const y = yearOf(due, startMonth);
+      return y - cur <= ROADMAP_YEARS_AHEAD ? buckets[1 + (y - cur)] : buckets[buckets.length - 1];
+    };
+
+    const excluded = { disposed: 0, lost: 0, retired: 0, staffByod: 0, pupilByod: 0, loaned: 0 };
+    const unscheduled = [];
+    const planned = [];
+    items.forEach(e => {
+      if (e.status === ST_DISPOSED) { excluded.disposed++; return; }
+      if (e.status === ST_LOST) { excluded.lost++; return; }
+      if (e.status === ST_RETIRED) { excluded.retired++; return; }
+      if (e.ownership === BYOD_STAFF) { excluded.staffByod++; return; }
+      if (e.ownership === BYOD_PUPIL) { excluded.pupilByod++; return; }
+      if (e.ownership === OWN_LOANED) { excluded.loaned++; return; }
+      const start = validDate(e.madeDate) || validDate(e.purchaseDate);
+      const cands = [];
+      if (e.supported === "No") cands.push({ basis: "unsupported", date: t });
+      else if (validDate(e.supportEnd)) cands.push({ basis: "support", date: e.supportEnd });
+      if (e.ownership === OWN_LEASED && validDate(e.leaseEnd)) cands.push({ basis: "lease", date: e.leaseEnd });
+      const cycleDue = start ? addMonths(start, cycle * 12) : "";
+      if (cycleDue) cands.push({ basis: "cycle", date: cycleDue });
+      const r = evaluate(e, t, dups);
+      if (!cands.length) { unscheduled.push({ e, rag: r.rag, reasons: r.reasons }); return; }
+      let pick = cands[0];
+      cands.forEach(c => { if (c.date < pick.date) pick = c; });
+      const cost = parseCost(e.purchaseCost);
+      const it = { e, start, cycleDue, due: pick.date, basis: pick.basis, noStart: !start, ageMonths: start ? monthsBetween(start, t) : null, cost, rag: r.rag, reasons: r.reasons };
+      const b = bucketOf(it.due, it.basis);
+      it.bucket = b.key;
+      b.items.push(it);
+      if (cost == null) b.unpriced++; else { b.priced++; b.cost += cost; }
+      planned.push(it);
+    });
+    buckets.forEach(b => b.items.sort((a, c) => a.due.localeCompare(c.due) || String(a.e.assetTag).localeCompare(String(c.e.assetTag))));
+
+    // Devices by type and column
+    const types = [];
+    const typeCount = new Map();
+    planned.forEach(it => {
+      const k = it.e.type || "Not recorded";
+      if (!typeCount.has(k)) typeCount.set(k, { type: k, total: 0, ageSum: 0, aged: 0, counts: {} });
+      const row = typeCount.get(k);
+      row.total++;
+      row.counts[it.bucket] = (row.counts[it.bucket] || 0) + 1;
+      if (it.ageMonths != null) { row.ageSum += it.ageMonths; row.aged++; }
+    });
+    TYPES.concat(["Not recorded"]).forEach(k => { if (typeCount.has(k)) types.push(typeCount.get(k)); });
+    const aged = planned.filter(it => it.ageMonths != null);
+    const excludedTotal = Object.keys(excluded).reduce((n, k) => n + excluded[k], 0);
+    return {
+      today: t, cycleYears: cycle, yearStartMonth: startMonth, currentYear: cur, currentLabel: yearLabel(cur),
+      buckets, types, planned, unscheduled, excluded, excludedTotal,
+      total: items.length,
+      averageAgeMonths: aged.length ? Math.round(aged.reduce((n, it) => n + it.ageMonths, 0) / aged.length) : 0,
+      redNow: planned.filter(it => it.rag === "Red").length
+    };
+  }
+
   // Whole-register review: DfE asks for it every term
   function registerReviewDue(state, today) {
     const t = today || isoToday();
@@ -1005,6 +1113,6 @@
     TYPES, STATUSES, OWNERSHIP, QUICK_MAX, STARTER_SECTIONS, STARTERS, PREFILL_NOTE, findStarter, starterDetails, MIN_SUPPORT_YEARS, MIN_WARRANTY_YEARS,
     ST_IN_USE, ST_DISPOSED, ST_LOST, ST_RETIRED,
     blankEntry, sanitiseEntry, sanitiseState, emptyState, loadState, matchType, matchStatus,
-    evaluate, duplicates, isPlaceholder, summarise, registerReviewDue, ceScope, validDate, isoToday, addDays, addMonths, formatDate, ageText, newId
+    evaluate, duplicates, isPlaceholder, roadmap, parseCost, summarise, registerReviewDue, ceScope, validDate, isoToday, addDays, addMonths, formatDate, ageText, newId
   };
 })();

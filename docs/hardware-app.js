@@ -357,6 +357,8 @@
       <p class="hw-muted">${plural(reg.items.length, "asset")} recorded, ${active.length} not disposed of or lost. Checked against today's date, ${esc(fmt(t))}.
         <a href="#" data-view="guide">How the checks work</a></p>
       ${reviewBanner(t)}
+      <div class="hw-actions"><a class="btn btn-primary btn-sm" href="hardware-report.html">Replacement roadmap report</a>
+        <span class="hw-muted">When each device should be replaced, on a ${5}-year refresh cycle.</span></div>
       <div class="dashboard-grid hw-counts">${cards}</div>
       <h3>Needs attention</h3>
       ${lists || `<p class="hw-muted">Nothing needs attention. Keep the register up to date whenever something changes.</p>`}
