@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <script src="guard.js"></script>
+  <title>Hardware replacement roadmap</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="report.css" />
+</head>
+<body>
+
+<!-- Report settings: shown on screen only, never printed -->
+<div class="report-tools no-print" id="report-tools">
+  <div class="tools-inner">
+    <div class="tools-row">
+      <a class="tools-brand" href="index.html"><img src="favicon.svg" alt="" width="26" height="26" />School Compliance Toolkit</a>
+      <a class="tbtn tbtn-secondary" id="back-link" href="hardware.html">&#8592; Back to the hardware register</a>
+      <button type="button" class="tbtn tbtn-primary" id="btn-print">Print or save as PDF</button>
+      <span class="tools-hint">In the print window, choose <strong>Save as PDF</strong> as the printer to get a file for your budget planning.</span>
+    </div>
+    <details class="tools-options" id="tools-options" open>
+      <summary>Report settings</summary>
+      <div class="tools-grid">
+        <div class="tfield">
+          <label for="opt-cycle">Refresh cycle (years)</label>
+          <input type="number" id="opt-cycle" min="1" max="15" step="1" inputmode="numeric" />
+        </div>
+        <div class="tfield">
+          <label for="opt-year">Budget year runs from</label>
+          <select id="opt-year">
+            <option value="9">1 September (academic year)</option>
+            <option value="4">1 April (financial year)</option>
+          </select>
+        </div>
+        <div class="tfield">
+          <label for="opt-meeting">Presented to</label>
+          <input type="text" id="opt-meeting" maxlength="120" placeholder="e.g. Finance and resources committee" />
+        </div>
+        <div class="tfield">
+          <label for="opt-date">Meeting date</label>
+          <input type="date" id="opt-date" />
+        </div>
+        <div class="tfield">
+          <label for="opt-author">Report prepared by</label>
+          <input type="text" id="opt-author" maxlength="120" placeholder="e.g. IT manager" />
+        </div>
+        <div class="tfield tfield-wide tchecks">
+          <label><input type="checkbox" id="opt-detail" checked /> Include the list of devices for each year</label>
+        </div>
+      </div>
+      <p class="tools-note">These settings are saved in this browser only. The report is made from the hardware register in this browser and changes nothing in it.</p>
+    </details>
+  </div>
+</div>
+
+<main class="report" id="report" aria-live="polite"></main>
+
+<script src="assessment-model.js"></script>
+<script src="hardware-data.js"></script>
+<script src="hardware-report.js"></script>
+</body>
+</html>
