@@ -13,7 +13,7 @@
   const pound = n => "£" + Math.round(n).toLocaleString("en-GB");
 
   const OPTIONS_KEY = "hardware_report_options_v1";
-  const DEFAULT_OPTIONS = { meeting: "", date: "", author: "", cycleYears: 5, yearStartMonth: 9, detail: true };
+  const DEFAULT_OPTIONS = { meeting: "", date: "", author: "", cycleYears: 5, yearStartMonth: 9, detail: true, typeCycles: {} };
   const TEXT_LIMITS = { meeting: 120, date: 10, author: 120 };
 
   function fmtDate(iso) {
@@ -39,6 +39,11 @@
       if (Number.isInteger(o.cycleYears) && o.cycleYears >= 1 && o.cycleYears <= 15) out.cycleYears = o.cycleYears;
       if (o.yearStartMonth === 4) out.yearStartMonth = 4;
       if (typeof o.detail === "boolean") out.detail = o.detail;
+      out.typeCycles = {};
+      if (o.typeCycles && typeof o.typeCycles === "object") HM.TYPES.forEach(t => {
+        const v = o.typeCycles[t];
+        if (Number.isInteger(v) && v >= 1 && v <= 15) out.typeCycles[t] = v;
+      });
     } catch (e) { /* use defaults */ }
     return out;
   }
@@ -118,7 +123,7 @@
           <td>${esc(e.type)}</td><td>${esc(mm)}</td><td>${esc(where)}</td>
           <td class="nowrap">${esc(ageText(it.ageMonths))}${it.noStart ? '<span class="date-note soon">no purchase date</span>' : ""}</td>
           <td class="nowrap">${it.basis === "unsupported" ? "Now" : esc(HM.formatDate(it.due))}</td>
-          <td>${esc(WHY[it.basis](rm.cycleYears))}</td>
+          <td>${esc(WHY[it.basis](it.cycle))}</td>
           ${hasOwn ? `<td class="nowrap">${esc(HM.formatDate(e.replacementDate)) || "–"}</td>` : ""}
           <td>${pill(it.rag)}</td>
         </tr>`;
@@ -174,7 +179,7 @@
       <div class="rounded-box">
         <p style="margin-top:0">Each device is due for replacement on the <strong>earliest</strong> of these dates:</p>
         <ul class="bullets">
-          <li><strong>${rm.cycleYears}-year refresh:</strong> ${rm.cycleYears} years after the date it was made or first used, if the register has one, otherwise after its purchase date.</li>
+          <li><strong>Refresh cycle:</strong> ${rm.cycleYears} years${Object.keys(rm.typeCycles).length ? `, except ${esc(Object.keys(rm.typeCycles).map(k => `${k} ${rm.typeCycles[k]} years`).join(", "))}` : ""}, after the date it was made or first used, if the register has one, otherwise after its purchase date.</li>
           <li><strong>Support ends:</strong> the date its operating system or firmware stops getting security updates. A device marked as no longer supported is due now.</li>
           <li><strong>Lease ends:</strong> for leased devices only.</li>
         </ul>
@@ -209,7 +214,7 @@
       </div>`;
       return;
     }
-    const rm = HM.roadmap(state, HM.isoToday(), { cycleYears: opts.cycleYears, yearStartMonth: opts.yearStartMonth });
+    const rm = HM.roadmap(state, HM.isoToday(), { cycleYears: opts.cycleYears, typeCycles: opts.typeCycles, yearStartMonth: opts.yearStartMonth });
     document.title = `${state.school.name || "School"} - hardware replacement roadmap`;
     sectionNo = 0;
     const parts = [overview(rm, state.school.name, opts)];
@@ -238,6 +243,20 @@
     const year = $("opt-year");
     year.value = String(opts.yearStartMonth);
     year.addEventListener("change", () => { opts.yearStartMonth = Number(year.value) === 4 ? 4 : 9; saveOptions(); render(); });
+    const box = $("opt-types");
+    box.innerHTML = HM.TYPES.map((t, i) => `<div class="tfield"><label for="opt-t${i}">${esc(t)}</label><input type="number" id="opt-t${i}" data-type="${esc(t)}" min="1" max="15" step="1" inputmode="numeric" placeholder="${esc(opts.cycleYears)}" /></div>`).join("");
+    box.querySelectorAll("input").forEach(el => {
+      const t = el.dataset.type;
+      if (opts.typeCycles[t]) el.value = opts.typeCycles[t];
+      el.addEventListener("input", () => {
+        const n = Number(el.value);
+        if (el.value === "") delete opts.typeCycles[t];
+        else if (Number.isInteger(n) && n >= 1 && n <= 15) opts.typeCycles[t] = n;
+        else return;
+        saveOptions(); render();
+      });
+    });
+    cycle.addEventListener("input", () => box.querySelectorAll("input").forEach(el => { el.placeholder = opts.cycleYears; }));
     const d = $("opt-detail");
     d.checked = opts.detail;
     d.addEventListener("change", () => { opts.detail = d.checked; saveOptions(); render(); });
