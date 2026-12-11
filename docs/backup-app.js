@@ -32,7 +32,7 @@
   ];
   const VIEW_TITLES = {
     dashboard: TITLE, list: "Backup list", edit: "Edit backup", log: "Restore test and DR log", logedit: "Edit log entry",
-    plan: "Disaster recovery plan", quick: "Quick add and CSV import", school: "School details", guide: "Field guide and rules"
+    plan: "Disaster recovery plan", quick: "Quick add and CSV import", school: "School details", guide: "Field guide and rules", fill: "Fill in key details"
   };
   // Dashboard "needs attention" lists: [title, reason codes]
   const ATTENTION = [
@@ -58,8 +58,25 @@
   let reg = BM.emptyState();
   let view = "dashboard";
   let editId = null;
-  let filters = { q: "", category: "", priority: "", status: "", rag: "" };
+  const BLANK_FILTERS = Object.freeze({ q: "", category: "", priority: "", status: "", rag: "", incomplete: false });
+  let filters = Object.assign({}, BLANK_FILTERS);
   let logFilters = { q: "", type: "", result: "" };
+  let selected = new Set();           // ids ticked in the backup list or the restore log
+  let navOrder = [];                  // ids the edit pages' Previous / Next walk through
+  let showWhy = false;                // show the "Why" source links under each question
+  let fillMissingOnly = true;
+  const MAX_FILL_ROWS = 200;
+  // Reasons that mean "a detail still needs filling in" (used by the filter and Next incomplete)
+  const INCOMPLETE_CODES = ["no-owner", "no-priority", "no-objectives", "not-in-plan"];
+  const isIncomplete = (e, r) => !e.backedUp || e.backedUp === "Not sure" || r.reasons.some(x => INCOMPLETE_CODES.includes(x.code));
+  const CSV_COLS = ["name", "category", "dataOwner", "priority", "backedUp", "runBy", "frequency", "rto", "rpo", "offlineCopy", "lastRestoreTest", "inDrPlan"];
+  const CSV_CHOICES = ["category", "priority", "backedUp", "runBy", "frequency", "rto", "rpo", "offlineCopy", "inDrPlan"];
+  const CSV_HEAD = { priority: "Priority", backedUp: "Backed up", runBy: "Run by", frequency: "How often", rto: "Recovery time", rpo: "Recovery point", offlineCopy: "Offline copy", lastRestoreTest: "Last restore test", inDrPlan: "In the DR plan" };
+  const csvHead = k => CSV_HEAD[k] || BM.FIELD_BY_KEY.get(k).label;
+  const FILL_COLS = [
+    ["dataOwner", "Data owner", "text"], ["priority", "Priority", "select"], ["backedUp", "Is it backed up?", "select"],
+    ["rto", "Recovery time", "select"], ["rpo", "Recovery point", "select"], ["frequency", "How often", "select"], ["inDrPlan", "In the DR plan?", "select"]
+  ];
   let sort = { key: "priority", dir: 1 };
   let logSort = { key: "date", dir: -1 };
   let saveTimer = null;
@@ -190,23 +207,59 @@
   }
 
   // ── Routing ────────────────────────────────────────────────────────────────
-  function navigate(v, id) {
+  // Every page has its own address (backup.html#/list, #/edit/<id>, ...), so the
+  // browser's Back and Forward buttons move between the register's pages.
+  //   opts.pop     - following Back or Forward (or the opening address): don't add history
+  //   opts.replace - swap the current history entry instead of adding one (Previous / Next, delete)
+  const ROUTE_VIEWS = ["dashboard", "list", "edit", "log", "logedit", "plan", "quick", "school", "guide", "fill"];
+  const routeHash = (v, id) => v === "dashboard" ? "" : "#/" + v + ((v === "edit" || v === "logedit") && id ? "/" + encodeURIComponent(id) : "");
+  function parseRoute() {
+    const m = /^#\/([a-z]+)(?:\/([^/]+))?$/.exec(location.hash || "");
+    if (!m || !ROUTE_VIEWS.includes(m[1])) return { v: "dashboard", id: null };
+    let id = null;
+    try { id = m[2] ? decodeURIComponent(m[2]) : null; } catch (e) { id = null; }
+    if (!id && m[1] === "edit") return { v: "list", id: null };
+    if (!id && m[1] === "logedit") return { v: "log", id: null };
+    return { v: m[1], id };
+  }
+  function navigate(v, id, opts) {
+    opts = opts || {};
     leaveEdit();
+    selected.clear();             // a selection never carries over to another page
     if (v === "add") {
-      const e = BM.blankEntry();
-      reg.items.push(e);
-      v = "edit"; id = e.id;
+      if (reg.items.length >= BM.MAX_ITEMS) { toast(`The register holds up to ${BM.MAX_ITEMS} systems.`); v = "list"; }
+      else {
+        const e = BM.blankEntry();
+        reg.items.push(e);
+        v = "edit"; id = e.id;
+      }
     } else if (v === "addlog") {
-      const x = BM.blankLog();
-      x.date = today();
-      if (id && findItem(id)) x.systems = [id];
-      reg.log.unshift(x);
-      v = "logedit"; id = x.id;
+      if (reg.log.length >= BM.MAX_LOG) { toast(`The log holds up to ${BM.MAX_LOG} entries.`); v = "log"; }
+      else {
+        const x = BM.blankLog();
+        x.date = today();
+        if (id && findItem(id)) x.systems = [id];
+        reg.log.unshift(x);
+        v = "logedit"; id = x.id;
+      }
+    }
+    if ((v === "edit" || v === "logedit") && (view !== v || !navOrder.includes(id))) {
+      // Previous / Next follow the list as it was when this entry was opened
+      navOrder = v === "edit" ? shownRows().map(x => x.e.id) : shownLogRows().map(x => x.id);
+      if (!navOrder.includes(id)) navOrder.push(id);
     }
     view = v;
     editId = v === "edit" || v === "logedit" ? id : null;
-    if (view === "edit" && !findItem(editId)) view = "list";
-    if (view === "logedit" && !findLog(editId)) view = "log";
+    let corrected = false;
+    if (view === "edit" && !findItem(editId)) { view = "list"; editId = null; corrected = true; }
+    if (view === "logedit" && !findLog(editId)) { view = "log"; editId = null; corrected = true; }
+    if (!opts.pop || corrected) {
+      const want = routeHash(view, editId);
+      if (want !== location.hash) {
+        const url = location.pathname + location.search + want;
+        try { (opts.replace || corrected ? history.replaceState : history.pushState).call(history, null, "", url); } catch (e) { /* history unavailable */ }
+      }
+    }
     render();
     window.scrollTo(0, 0);
     $("sidebar").classList.remove("open");
@@ -238,12 +291,12 @@
   function render() {
     const views = {
       dashboard: viewDashboard, list: viewList, edit: viewEdit, log: viewLog, logedit: viewLogEdit,
-      plan: viewPlan, quick: viewQuick, school: viewSchool, guide: viewGuide
+      plan: viewPlan, quick: viewQuick, school: viewSchool, guide: viewGuide, fill: viewFill
     };
     $("content").innerHTML = (views[view] || viewDashboard)();
     $("topbar-title").textContent = VIEW_TITLES[view] || TITLE;
     document.title = (VIEW_TITLES[view] && view !== "dashboard" ? VIEW_TITLES[view] + " – " : "") + "Backup and DR Register";
-    const navFor = { edit: "list", logedit: "log" };
+    const navFor = { edit: "list", fill: "list", logedit: "log" };
     $("sidebar-nav").querySelectorAll("a[data-view]").forEach(a => {
       const on = a.dataset.view === view || a.dataset.view === navFor[view];
       a.classList.toggle("active", on);
@@ -372,61 +425,28 @@
   const opt = (list, cur, all) => `<option value="">${esc(all)}</option>` +
     list.map(o => `<option value="${esc(o)}" ${o === cur ? "selected" : ""}>${esc(o)}</option>`).join("");
 
-  function viewList() {
-    return `<div class="bk-page bk-wide">
-      <h2>Backup list</h2>
-      <div class="bk-actions">
-        <a href="#" class="btn btn-primary btn-sm" data-view="add">&#43; Add a system</a>
-        <a href="#" class="btn btn-secondary btn-sm" data-view="quick">Quick add</a>
-      </div>
-      <div class="bk-filters" role="search">
-        <div class="form-field"><label for="f-q">Search name, owner or method</label>
-          <input type="search" id="f-q" value="${esc(filters.q)}" autocomplete="off" /></div>
-        <div class="form-field"><label for="f-category">Category</label>
-          <select id="f-category" data-filter="category">${opt(BM.CATEGORIES, filters.category, "All categories")}</select></div>
-        <div class="form-field"><label for="f-priority">Priority</label>
-          <select id="f-priority" data-filter="priority">${opt(BM.PRIORITIES, filters.priority, "All priorities")}</select></div>
-        <div class="form-field"><label for="f-status">Status</label>
-          <select id="f-status" data-filter="status">${opt(BM.STATUSES, filters.status, "All statuses")}</select></div>
-        <div class="form-field"><label for="f-rag">Check</label>
-          <select id="f-rag" data-filter="rag">${opt(["Red", "Amber", "Green", "Retired"], filters.rag, "All results")}</select></div>
-      </div>
-      <p class="bk-muted" id="list-count" role="status" aria-live="polite"></p>
-      <div class="card bk-table-wrap" id="list-table"></div>
-    </div>`;
-  }
-
   // Sort helper: blanks last in both directions, then by a name
   function compare(x, y, dir, nameA, nameB) {
     if (x === "" && y !== "") return 1;
     if (y === "" && x !== "") return -1;
     return (x < y ? -1 : x > y ? 1 : 0) * dir || nameA.localeCompare(nameB);
   }
-  function sortHead(cols, s, attr) {
-    return cols.map(([k, label]) => {
-      const st = s.key === k ? (s.dir > 0 ? "ascending" : "descending") : "none";
-      const arrow = st === "ascending" ? "&#9650;" : st === "descending" ? "&#9660;" : "";
-      return `<th scope="col" aria-sort="${st}"><button type="button" class="bk-sort" ${attr}="${k}">${esc(label)} <span aria-hidden="true">${arrow}</span></button></th>`;
-    }).join("") + `<th scope="col">Actions</th>`;
-  }
-  function rowActions(kind, id, name) {
-    const a = kind === "log" ? ["data-logedit", "data-logduplicate", "data-logdelete"] : ["data-edit", "data-duplicate", "data-delete"];
-    return `<td class="bk-row-actions">
-      <button type="button" class="btn btn-secondary btn-sm" ${a[0]}="${esc(id)}" aria-label="Edit ${esc(name)}">Edit</button>
-      <button type="button" class="btn btn-secondary btn-sm" ${a[1]}="${esc(id)}" aria-label="Duplicate ${esc(name)}">Duplicate</button>
-      <button type="button" class="btn btn-danger btn-sm" ${a[2]}="${esc(id)}" aria-label="Delete ${esc(name)}">Delete</button>
-    </td>`;
-  }
+  const searchText = e => [e.name, e.softwareName, e.category, e.dataOwner, e.method, e.coverage, e.runBy].join(" ").toLowerCase();
 
-  function renderListTable() {
+  function filteredRows() {
     const t = today();
     const q = filters.q.trim().toLowerCase();
-    const rows = reg.items.map(e => ({ e, r: BM.evaluate(e, t, reg.log), lr: BM.lastRestore(e, reg.log) })).filter(({ e, r }) =>
-      (!q || [e.name, e.softwareName, e.dataOwner, e.method, e.coverage].join(" ").toLowerCase().includes(q)) &&
+    return reg.items.map(e => ({ e, r: BM.evaluate(e, t, reg.log), lr: BM.lastRestore(e, reg.log) })).filter(({ e, r }) =>
+      (!q || searchText(e).includes(q)) &&
       (!filters.category || e.category === filters.category) &&
       (!filters.priority || e.priority === filters.priority) &&
       (!filters.status || e.status === filters.status) &&
-      (!filters.rag || r.rag === filters.rag));
+      (!filters.rag || r.rag === filters.rag) &&
+      (!filters.incomplete || (e.status !== "Retired" && isIncomplete(e, r))));
+  }
+  // The rows the list shows, in the order it shows them (also used for Previous / Next on the edit page)
+  function shownRows() {
+    const rows = filteredRows();
     const key = sort.key;
     rows.sort((a, b) => {
       let x, y;
@@ -436,22 +456,234 @@
       else { x = String(a.e[key] || "").toLowerCase(); y = String(b.e[key] || "").toLowerCase(); }
       return compare(x, y, sort.dir, displayName(a.e), displayName(b.e));
     });
+    return rows;
+  }
+  function shownLogRows() {
+    const q = logFilters.q.trim().toLowerCase();
+    const rows = reg.log.filter(x =>
+      (!q || [systemNames(x.systems).join(" "), x.whatRestored, x.issues, x.actions, x.testedBy].join(" ").toLowerCase().includes(q)) &&
+      (!logFilters.type || x.type === logFilters.type) &&
+      (!logFilters.result || x.result === logFilters.result));
+    const key = logSort.key;
+    rows.sort((a, b) => {
+      let x, y;
+      if (key === "systems") { x = systemNames(a.systems).join(", ").toLowerCase(); y = systemNames(b.systems).join(", ").toLowerCase(); }
+      else if (key === "hours") { x = a.hours === "" ? "" : Number(a.hours); y = b.hours === "" ? "" : Number(b.hours); }
+      else { x = String(a[key] || "").toLowerCase(); y = String(b[key] || "").toLowerCase(); }
+      return compare(x, y, logSort.dir, a.date || "", b.date || "");
+    });
+    return rows;
+  }
+
+  // Fields that can be set on many entries at once: text, date and choice fields (not the name or notes)
+  const bulkFields = () => BM.FIELDS.filter(f => (f.type === "text" || f.type === "date" || f.type === "select") && f.key !== "name");
+  const bulkLogFields = () => BM.LOG_FIELDS.filter(f => f.type === "select" || f.key === "testedBy");
+  function bulkFieldOptions(list, groups) {
+    const ok = new Set(list.map(f => f.key));
+    return groups.map(g => {
+      const fs = g.fields.filter(f => ok.has(f.key));
+      return fs.length ? `<optgroup label="${esc(g.title)}">${fs.map(f => `<option value="${esc(f.key)}">${esc(f.label)}</option>`).join("")}</optgroup>` : "";
+    }).join("");
+  }
+  function bulkValueInput(f) {
+    if (!f) return "";
+    const label = `<label for="bulk-value">${esc(f.label)}</label>`;
+    if (f.type === "select") return `${label}<select id="bulk-value">${f.options.map(o => `<option value="${esc(o)}">${esc(o)}</option>`).join("")}</select>`;
+    return `${label}<input id="bulk-value" type="${f.type === "date" ? "date" : "text"}" autocomplete="off" />`;
+  }
+  const bulkBar = (list, groups) => `<div class="card card-body bk-bulk" id="bulk-bar" hidden>
+        <p class="bk-bulk-count" id="bulk-count" role="status" aria-live="polite"></p>
+        <div class="bk-bulk-row">
+          <div class="form-field"><label for="bulk-field">Set this for them all</label>
+            <select id="bulk-field">${bulkFieldOptions(list, groups)}</select></div>
+          <div class="form-field" id="bulk-value-wrap"></div>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-bulk-apply">Apply to selected</button>
+          <button type="button" class="btn btn-danger btn-sm" id="btn-bulk-delete">Delete selected</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-bulk-clear">Clear selection</button>
+        </div>
+      </div>`;
+
+  function viewList() {
+    return `<div class="bk-page bk-wide">
+      <h2>Backup list</h2>
+      <div class="bk-actions">
+        <a href="#" class="btn btn-primary btn-sm" data-view="add">&#43; Add a system</a>
+        <a href="#" class="btn btn-secondary btn-sm" data-view="quick">Quick add</a>
+        <a href="#" class="btn btn-secondary btn-sm" data-view="fill">Fill in key details</a>
+        <button type="button" class="btn btn-success btn-sm" id="btn-export-shown">&#8595; Export the systems shown to Excel</button>
+      </div>
+      <div class="bk-filters" role="search">
+        <div class="form-field"><label for="f-q">Search</label>
+          <input type="search" id="f-q" value="${esc(filters.q)}" autocomplete="off" aria-describedby="f-q-help" />
+          <span class="bk-sub" id="f-q-help">Name, category, owner, who runs it, method or what is covered</span></div>
+        <div class="form-field"><label for="f-category">Category</label>
+          <select id="f-category" data-filter="category">${opt(BM.CATEGORIES, filters.category, "All categories")}</select></div>
+        <div class="form-field"><label for="f-priority">Priority</label>
+          <select id="f-priority" data-filter="priority">${opt(BM.PRIORITIES, filters.priority, "All priorities")}</select></div>
+        <div class="form-field"><label for="f-status">Status</label>
+          <select id="f-status" data-filter="status">${opt(BM.STATUSES, filters.status, "All statuses")}</select></div>
+        <div class="form-field"><label for="f-rag">Check</label>
+          <select id="f-rag" data-filter="rag">${opt(["Red", "Amber", "Green", "Retired"], filters.rag, "All results")}</select></div>
+      </div>
+      <label class="bk-check bk-incomplete"><input type="checkbox" id="f-incomplete" ${filters.incomplete ? "checked" : ""} /> Only systems with details still to fill in <span class="bk-muted">(whether it is backed up, owner, priority, recovery time or point, or the disaster recovery plan not recorded)</span></label>
+      <p class="bk-muted" id="list-count" role="status" aria-live="polite"></p>
+      ${bulkBar(bulkFields(), BM.GROUPS)}
+      <div class="card bk-table-wrap" id="list-table"></div>
+    </div>`;
+  }
+
+  function sortHead(cols, s, attr, extra) {
+    return `<th scope="col" class="bk-selcol"><input type="checkbox" id="sel-all" aria-label="Select all ${extra} shown" /></th>` + cols.map(([k, label]) => {
+      const st = s.key === k ? (s.dir > 0 ? "ascending" : "descending") : "none";
+      const arrow = st === "ascending" ? "&#9650;" : st === "descending" ? "&#9660;" : "";
+      return `<th scope="col" aria-sort="${st}"><button type="button" class="bk-sort" ${attr}="${k}">${esc(label)} <span aria-hidden="true">${arrow}</span></button></th>`;
+    }).join("") + `<th scope="col"><span class="visually-hidden">Edit</span></th>`;
+  }
+  function rowEdit(attr, id, name) {
+    return `<td class="bk-row-actions"><button type="button" class="btn btn-secondary btn-sm" ${attr}="${esc(id)}" aria-label="Edit ${esc(name)}">Edit</button></td>`;
+  }
+  const selCell = (id, name) => `<td class="bk-selcol"><input type="checkbox" data-select="${esc(id)}" ${selected.has(id) ? "checked" : ""} aria-label="Select ${esc(name)}" /></td>`;
+
+  // Tick boxes and the bulk bar for whichever table is showing
+  function bindSelection(shownIds, redraw) {
+    const all = $("sel-all");
+    const sync = () => {
+      const n = shownIds.filter(id => selected.has(id)).length;
+      all.checked = shownIds.length > 0 && n === shownIds.length;
+      all.indeterminate = n > 0 && n < shownIds.length;
+      const bar = $("bulk-bar");
+      bar.hidden = !n;
+      $("bulk-count").textContent = n ? `${plural(n, view === "log" ? "log entry" : "system", view === "log" ? "log entries" : "systems")} selected.` : "";
+    };
+    all.addEventListener("change", () => {
+      shownIds.forEach(id => { if (all.checked) selected.add(id); else selected.delete(id); });
+      document.querySelectorAll("[data-select]").forEach(cb => { cb.checked = all.checked; });
+      sync();
+    });
+    document.querySelectorAll("[data-select]").forEach(cb => cb.addEventListener("change", () => {
+      if (cb.checked) selected.add(cb.dataset.select); else selected.delete(cb.dataset.select);
+      sync();
+    }));
+    sync();
+  }
+  // Only the selected entries that are shown count, so a filter can never
+  // make a bulk change reach entries the person can't see
+  const selectedShown = () => view === "log" ? shownLogRows().filter(x => selected.has(x.id)) : shownRows().map(x => x.e).filter(e => selected.has(e.id));
+
+  async function bulkApply() {
+    const log = view === "log";
+    const targets = selectedShown();
+    const f = (log ? BM.LOG_FIELD_BY_KEY : BM.FIELD_BY_KEY).get($("bulk-field").value);
+    const input = $("bulk-value");
+    if (!f || !input || !targets.length) return;
+    const raw = String(input.value || "").trim();
+    if (!raw) { toast(`Enter a value for "${f.label}" first.`); input.focus(); return; }
+    const probe = BM.cleanValue(f, raw);
+    if (!probe) { toast(f.type === "date" ? "Enter a valid date." : "That value is not one of the choices."); return; }
+    // Questions that don't apply to a system (for example the supplier's retention for on-site data) are skipped
+    const applies = targets.filter(e => !f.showIf || f.showIf(e));
+    const skipped = targets.length - applies.length;
+    const noun = log ? "log entry" : "system", nouns = log ? "log entries" : "systems";
+    if (!applies.length) { toast(`"${f.label}" doesn't apply to any of the ${plural(targets.length, noun, nouns)} selected.`); return; }
+    const shownValue = f.type === "date" ? fmt(probe) : probe;
+    const choice = await ask(`Set "${f.label}" for ${plural(applies.length, noun, nouns)}?`, [
+      `"${f.label}" will be set to "${shownValue}" on ${plural(applies.length, noun, nouns)}, replacing any answer already there.`,
+      skipped ? `${plural(skipped, "selected " + noun, "selected " + nouns)} will be left alone because the question doesn't apply to them.` : "Only do this if it is true for every one of them.",
+      f.basis === "required" && f.type === "select" ? "This is an answer the register checks. Only choose it if you know it is right for each one." : ""
+    ].filter(Boolean), [["Apply", "ok", "btn-primary"], ["Cancel", "cancel"]]);
+    if (choice !== "ok") return;
+    applies.forEach(e => { e[f.key] = probe; });
+    saveNow();
+    if (log) renderLogTable(); else renderListTable();
+    toast(`Updated ${plural(applies.length, noun, nouns)}.${skipped ? ` ${skipped} skipped.` : ""}`);
+  }
+
+  async function bulkDelete() {
+    const log = view === "log";
+    const targets = selectedShown();
+    if (!targets.length) return;
+    const noun = log ? "log entry" : "system", nouns = log ? "log entries" : "systems";
+    const choice = await ask(`Delete ${plural(targets.length, noun, nouns)}?`, [
+      `${plural(targets.length, "selected " + noun, "selected " + nouns)} will be removed from the register. This cannot be undone.`,
+      log ? "" : "If a system is just no longer used, set its status to Retired instead, to keep the record."
+    ].filter(Boolean), [["Delete", "delete", "btn-danger"], ["Cancel", "cancel"]]);
+    if (choice !== "delete") return;
+    const ids = new Set(targets.map(e => e.id));
+    if (log) reg.log = reg.log.filter(x => !ids.has(x.id));
+    else {
+      reg.items = reg.items.filter(e => !ids.has(e.id));
+      reg.log.forEach(x => { x.systems = x.systems.filter(s => !ids.has(s)); });
+    }
+    ids.forEach(id => selected.delete(id));
+    saveNow();
+    if (log) renderLogTable(); else renderListTable();
+    toast(`Deleted ${plural(ids.size, noun, nouns)}.`);
+  }
+  function bindBulk(redraw) {
+    const log = view === "log";
+    const bf = $("bulk-field");
+    const setValue = () => { $("bulk-value-wrap").innerHTML = bulkValueInput((log ? BM.LOG_FIELD_BY_KEY : BM.FIELD_BY_KEY).get(bf.value)); };
+    bf.addEventListener("change", setValue);
+    setValue();
+    $("btn-bulk-apply").addEventListener("click", bulkApply);
+    $("btn-bulk-delete").addEventListener("click", bulkDelete);
+    $("btn-bulk-clear").addEventListener("click", () => { selected.clear(); redraw(); });
+  }
+
+  function renderListTable() {
+    const rows = shownRows();
     $("list-count").textContent = `Showing ${rows.length} of ${plural(reg.items.length, "system")}.`;
     const body = rows.map(({ e, r, lr }) => `<tr>
+      ${selCell(e.id, displayName(e))}
       <td><a href="#" data-edit="${esc(e.id)}">${esc(displayName(e))}</a>${e.softwareName && e.softwareName !== e.name ? `<span class="bk-sub">${esc(e.softwareName)}</span>` : ""}</td>
-      <td>${esc(e.category)}</td><td>${esc(e.priority)}</td><td>${esc(e.runBy)}</td><td>${esc(e.frequency)}</td><td>${esc(e.offlineCopy)}</td>
+      <td>${esc(e.category)}</td><td>${esc(e.priority) || '<span class="bk-none">Not set</span>'}</td><td>${esc(e.runBy)}</td><td>${esc(e.frequency)}</td><td>${esc(e.offlineCopy)}</td>
       <td class="bk-nowrap">${lr ? esc(fmt(lr.date)) + (lr.result ? `<span class="bk-sub">${esc(lr.result)}${lr.source === "log" ? " (log)" : ""}</span>` : "") : ""}</td>
       <td>${ragPill(r.rag)}${r.reasons.length ? `<span class="bk-sub">${plural(r.reasons.length, "issue")}</span>` : ""}</td>
-      ${rowActions("item", e.id, displayName(e))}</tr>`).join("");
-    $("list-table").innerHTML = `<table class="summary-table bk-table"><thead><tr>${sortHead(LIST_COLS, sort, "data-sort")}</tr></thead>
-      <tbody>${body || `<tr><td colspan="${LIST_COLS.length + 1}">${reg.items.length ? "No systems match these filters." : "No systems recorded yet."}</td></tr>`}</tbody></table>`;
+      ${rowEdit("data-edit", e.id, displayName(e))}</tr>`).join("");
+    $("list-table").innerHTML = `<table class="summary-table bk-table"><thead><tr>${sortHead(LIST_COLS, sort, "data-sort", rows.length + " systems")}</tr></thead>
+      <tbody>${body || `<tr><td colspan="${LIST_COLS.length + 2}">${reg.items.length ? "No systems match these filters." : "No systems recorded yet."}</td></tr>`}</tbody></table>`;
     $("list-table").querySelectorAll("[data-sort]").forEach(b => b.addEventListener("click", () => {
       sort = sort.key === b.dataset.sort ? { key: sort.key, dir: -sort.dir } : { key: b.dataset.sort, dir: 1 };
       renderListTable();
       const again = $("list-table").querySelector(`[data-sort="${b.dataset.sort}"]`);
       if (again) again.focus();
     }));
+    bindSelection(rows.map(x => x.e.id));
     bindRowActions($("list-table"));
+  }
+
+  // ── Fill in key details ────────────────────────────────────────────────────
+  // One compact table for the details that differ for every system and that
+  // the checks ask about, working through the systems shown in the list.
+  const fillEmpty = e => FILL_COLS.some(([k]) => !String(e[k] || "").trim());
+  function fillRows() {
+    let rows = shownRows().filter(({ e }) => e.status !== "Retired");
+    if (fillMissingOnly) rows = rows.filter(({ e }) => fillEmpty(e));
+    return rows;
+  }
+  function fillInput(e, [k, label, type]) {
+    const f = BM.FIELD_BY_KEY.get(k);
+    const aria = `aria-label="${esc(label)}: ${esc(displayName(e))}"`;
+    if (type === "select") return `<select data-fill="${k}" data-id="${esc(e.id)}" ${aria}><option value="">Not recorded</option>${f.options.map(o => `<option value="${esc(o)}" ${o === e[k] ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
+    return `<input type="text" data-fill="${k}" data-id="${esc(e.id)}" value="${esc(e[k])}" ${aria} autocomplete="off" />`;
+  }
+  function viewFill() {
+    const all = fillRows();
+    const rows = all.slice(0, MAX_FILL_ROWS);
+    const body = rows.map(({ e }) => `<tr>
+      <th scope="row" class="bk-fill-what">${esc(displayName(e))}<span class="bk-sub">${esc(e.category) || "No category"}</span></th>
+      ${FILL_COLS.map(c => `<td>${fillInput(e, c)}</td>`).join("")}
+      <td class="bk-row-actions"><a href="#" class="btn btn-secondary btn-sm" data-edit="${esc(e.id)}" aria-label="Open ${esc(displayName(e))}">Open</a></td>
+    </tr>`).join("");
+    return `<div class="bk-page bk-wide">
+      <p><a href="#" data-view="list">&#8592; Back to the backup list</a></p>
+      <h2>Fill in key details</h2>
+      <p class="bk-muted">Record who owns each system's data, how urgent it is, whether it is backed up and how quickly it must be recovered. Changes save as you type. The systems shown follow the filters on the backup list. Retired systems are left out. The full backup details, such as where copies are kept, are on each system's own page.</p>
+      <label class="bk-check"><input type="checkbox" id="fill-missing" ${fillMissingOnly ? "checked" : ""} /> Only systems with a gap in these columns</label>
+      <p class="bk-muted" role="status" aria-live="polite">${all.length ? `${plural(all.length, "system")}${all.length > rows.length ? `, showing the first ${rows.length}. Use the filters on the backup list to narrow it down` : ""}.` : ""}</p>
+      ${rows.length ? `<div class="card bk-table-wrap"><table class="summary-table bk-fill-table"><thead><tr><th scope="col">System</th>${FILL_COLS.map(([, l]) => `<th scope="col">${esc(l)}</th>`).join("")}<th scope="col"><span class="visually-hidden">Open</span></th></tr></thead><tbody>${body}</tbody></table></div>`
+        : `<div class="card card-body"><p style="margin:0">${reg.items.length ? "Nothing to fill in here: every system shown has these details." : "No systems yet."} <a href="#" data-view="list">Back to the backup list</a></p></div>`}
+    </div>`;
   }
 
   // ── Restore test and DR log ────────────────────────────────────────────────
@@ -469,6 +701,7 @@
           <select id="lf-result" data-logfilter="result">${opt(BM.RESULTS, logFilters.result, "All results")}</select></div>
       </div>
       <p class="bk-muted" id="log-count" role="status" aria-live="polite"></p>
+      ${bulkBar(bulkLogFields(), BM.LOG_GROUPS)}
       <div class="card bk-table-wrap" id="log-table"></div>
     </div>`;
   }
@@ -489,41 +722,31 @@
   }
 
   function renderLogTable() {
-    const q = logFilters.q.trim().toLowerCase();
-    const rows = reg.log.filter(x =>
-      (!q || [systemNames(x.systems).join(" "), x.whatRestored, x.issues, x.actions, x.testedBy].join(" ").toLowerCase().includes(q)) &&
-      (!logFilters.type || x.type === logFilters.type) &&
-      (!logFilters.result || x.result === logFilters.result));
-    const key = logSort.key;
-    rows.sort((a, b) => {
-      let x, y;
-      if (key === "systems") { x = systemNames(a.systems).join(", ").toLowerCase(); y = systemNames(b.systems).join(", ").toLowerCase(); }
-      else if (key === "hours") { x = a.hours === "" ? "" : Number(a.hours); y = b.hours === "" ? "" : Number(b.hours); }
-      else { x = String(a[key] || "").toLowerCase(); y = String(b[key] || "").toLowerCase(); }
-      return compare(x, y, logSort.dir, a.date || "", b.date || "");
-    });
+    const rows = shownLogRows();
     $("log-count").textContent = `Showing ${rows.length} of ${plural(reg.log.length, "log entry", "log entries")}.`;
     const body = rows.map(x => {
       const names = systemNames(x.systems);
       const rt = rtoText(x);
       const res = x.result ? ragPill(x.result === "Success" ? "Green" : x.result === "Partial" ? "Amber" : "Red").replace(/>(Green|Amber|Red)</, `>${esc(x.result)}<`) : "";
       return `<tr>
+        ${selCell(x.id, logName(x))}
         <td class="bk-nowrap"><a href="#" data-logedit="${esc(x.id)}">${esc(fmt(x.date) || "No date")}</a></td>
         <td>${esc(x.type)}</td>
         <td>${esc(names.join(", "))}${x.whatRestored ? `<span class="bk-sub">${esc(x.whatRestored)}</span>` : ""}</td>
         <td>${res}</td>
         <td>${esc(BM.formatHours(x.hours))}${rt ? `<span class="bk-sub ${/^Over/.test(rt) ? "bk-warn" : ""}">${esc(rt)}</span>` : ""}</td>
         <td>${esc(x.actionStatus)}${BM.logNeedsAttention(x) ? `<span class="bk-sub bk-warn">Needs follow-up</span>` : ""}</td>
-        ${rowActions("log", x.id, logName(x))}</tr>`;
+        ${rowEdit("data-logedit", x.id, logName(x))}</tr>`;
     }).join("");
-    $("log-table").innerHTML = `<table class="summary-table bk-table"><thead><tr>${sortHead(LOG_COLS, logSort, "data-logsort")}</tr></thead>
-      <tbody>${body || `<tr><td colspan="${LOG_COLS.length + 1}">${reg.log.length ? "No log entries match these filters." : "No restore tests logged yet."}</td></tr>`}</tbody></table>`;
+    $("log-table").innerHTML = `<table class="summary-table bk-table"><thead><tr>${sortHead(LOG_COLS, logSort, "data-logsort", rows.length + " log entries")}</tr></thead>
+      <tbody>${body || `<tr><td colspan="${LOG_COLS.length + 2}">${reg.log.length ? "No log entries match these filters." : "No restore tests logged yet."}</td></tr>`}</tbody></table>`;
     $("log-table").querySelectorAll("[data-logsort]").forEach(b => b.addEventListener("click", () => {
       logSort = logSort.key === b.dataset.logsort ? { key: logSort.key, dir: -logSort.dir } : { key: b.dataset.logsort, dir: 1 };
       renderLogTable();
       const again = $("log-table").querySelector(`[data-logsort="${b.dataset.logsort}"]`);
       if (again) again.focus();
     }));
+    bindSelection(rows.map(x => x.id));
     bindRowActions($("log-table"));
   }
 
@@ -583,13 +806,27 @@
     }).join("");
   }
 
+  // Back link, position and the "where each question comes from" switch at the top of an edit page
+  function editTop(back, what) {
+    const pos = navOrder.indexOf(editId);
+    return `<p class="bk-edit-top"><a href="#" data-view="${back}">&#8592; Back to the ${what}</a>
+        <span class="bk-pos">${pos >= 0 && navOrder.length > 1 ? `${view === "edit" ? "System" : "Entry"} ${pos + 1} of ${navOrder.length}` : ""}</span>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-why" aria-pressed="${showWhy}">${showWhy ? "Hide" : "Show"} where each question comes from</button></p>`;
+  }
+  function editNav(withIncomplete) {
+    const pos = navOrder.indexOf(editId);
+    return `<button type="button" class="btn btn-secondary btn-sm" data-nav="prev"${pos <= 0 ? " disabled" : ""}>&#8592; Previous</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-nav="next"${pos < 0 || pos >= navOrder.length - 1 ? " disabled" : ""}>Next &#8594;</button>` +
+      (withIncomplete ? `<button type="button" class="btn btn-secondary btn-sm" data-nav="incomplete">Next with details to fill in &#8594;</button>` : "");
+  }
+
   function viewEdit() {
     const e = findItem(editId);
     if (!e) return "<p>Not found.</p>";
     const names = softwareNames();
     const datalist = `<datalist id="software-names">${names.map(n => `<option value="${esc(n)}"></option>`).join("")}</datalist>`;
-    return `<div class="bk-page">
-      <p><a href="#" data-view="list">&#8592; Back to the backup list</a></p>
+    return `<div class="bk-page${showWhy ? "" : " bk-hide-why"}" id="edit-page">
+      ${editTop("list", "backup list")}
       <h2 id="edit-title">${esc(displayName(e))}</h2>
       <p class="bk-muted">Changes save automatically. Fields marked <span class="bk-basis req">Required by a standard</span> support a DfE standard or the RPA conditions of cover; the others are good practice. Fields that don't apply are hidden.</p>
       <div id="rag-panel" class="card card-body bk-rag-panel" aria-live="polite"></div>
@@ -600,8 +837,9 @@
         <div id="related-log"></div>
         <a href="#" class="btn btn-secondary btn-sm" data-addlog-for="${esc(e.id)}">&#43; Log a restore test for this system</a>
       </div>
-      <div class="bk-actions bk-edit-actions">
+      <div class="bk-actions bk-sticky-actions bk-edit-actions" id="edit-actions">
         <a href="#" class="btn btn-primary" data-view="list">Done</a>
+        ${editNav(true)}
         <button type="button" class="btn btn-secondary" data-duplicate="${esc(e.id)}">Duplicate</button>
         <button type="button" class="btn btn-danger" data-delete="${esc(e.id)}">Delete</button>
       </div>
@@ -616,14 +854,15 @@
   function viewLogEdit() {
     const x = findLog(editId);
     if (!x) return "<p>Not found.</p>";
-    return `<div class="bk-page">
-      <p><a href="#" data-view="log">&#8592; Back to the log</a></p>
+    return `<div class="bk-page${showWhy ? "" : " bk-hide-why"}" id="edit-page">
+      ${editTop("log", "log")}
       <h2 id="edit-title">${esc(logName(x))}</h2>
       <p class="bk-muted">Changes save automatically.</p>
       <div id="rag-panel" class="card card-body bk-rag-panel" aria-live="polite"></div>
       ${formGroups(BM.LOG_GROUPS, x, "data-key")}
-      <div class="bk-actions bk-edit-actions">
+      <div class="bk-actions bk-sticky-actions bk-edit-actions" id="edit-actions">
         <a href="#" class="btn btn-primary" data-view="log">Done</a>
+        ${editNav(false)}
         <button type="button" class="btn btn-secondary" data-logduplicate="${esc(x.id)}">Duplicate</button>
         <button type="button" class="btn btn-danger" data-logdelete="${esc(x.id)}">Delete</button>
       </div>
@@ -765,8 +1004,11 @@
       </div>
       <h2>Import a list from CSV</h2>
       <div class="card card-body">
-        <p style="margin-top:0">Add a basic list from a spreadsheet saved as CSV. Use a header row with the columns <strong>System or data</strong> (or <strong>Name</strong>), and optionally <strong>Category</strong>, <strong>Data owner</strong> and <strong>Priority</strong>. Systems already in the register (same name) are skipped.</p>
-        <button type="button" class="btn btn-secondary" id="btn-csv">&#8593; Choose a CSV file</button>
+        <p style="margin-top:0">Add a list from a spreadsheet saved as CSV. Download the template, add one row per system, save it as CSV, then choose the file. Only <strong>System or data</strong> is needed; every other column is optional. Systems already in the register (same name) are skipped.</p>
+        <ul class="bk-values">${CSV_CHOICES.map(k => { const f = BM.FIELD_BY_KEY.get(k); return `<li><strong>${esc(csvHead(k))}</strong>: ${f.options.map(o => esc(o)).join(" &middot; ")}.</li>`; }).join("")}
+          <li><strong>Last restore test</strong>: a date such as 2026-03-14 or 14/03/2026.</li></ul>
+        <p style="margin-bottom:0"><button type="button" class="btn btn-secondary" id="btn-csv-template">&#8595; Download the CSV template</button>
+          <button type="button" class="btn btn-secondary" id="btn-csv">&#8593; Choose a CSV file</button></p>
       </div>
     </div>`;
   }
@@ -804,6 +1046,20 @@
     return rows;
   }
 
+  // A blank CSV with the template's heading row only, saved as UTF-8 with a byte order mark so Excel reads it correctly
+  function downloadCsvTemplate() {
+    const head = CSV_COLS.map(csvHead).join(",") + "\r\n";
+    const url = URL.createObjectURL(new Blob(["﻿" + head], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "backup-register-template.csv";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast("Template downloaded. Add one row per system, save it as CSV, then choose the file here.");
+  }
+
   function importCSV(file) {
     if (!file) return;
     if (!/\.csv$/i.test(file.name || "")) { toast(`Import failed: "${file.name}" is not a .csv file.`); return; }
@@ -813,25 +1069,37 @@
       try {
         const rows = parseCSV(String(ev.target.result || "").replace(/^﻿/, "")).filter(r => r.some(c => c.trim()));
         if (!rows.length) throw new Error("the file is empty");
+        // Columns are found by their heading (the template's headings, or the field names)
         const head = rows[0].map(c => norm(c));
-        let cols = { name: 0, category: 1, dataOwner: 2, priority: 3 }, start = 0;
-        const nameCol = head.findIndex(h => h === "system or data" || h === "name" || h === "system");
-        if (nameCol >= 0) {
-          cols = { name: nameCol, category: head.indexOf("category"), dataOwner: head.findIndex(h => h === "data owner" || h === "owner"), priority: head.findIndex(h => h === "priority" || h === "recovery priority") };
-          start = 1;
-        }
+        const hasHeader = head.some(h => h === "system or data" || h === "name" || h === "system");
+        const ALIAS = { name: ["name", "system"], dataOwner: ["owner"], priority: ["recovery priority"], rto: ["recovery time objective", "rto"], rpo: ["recovery point objective", "rpo"], lastRestoreTest: ["last restore test if not in the log"], backedUp: ["backed up"], frequency: ["backup frequency"], inDrPlan: ["in the dr plan", "in the disaster recovery plan"] };
+        const colOf = key => {
+          const names = [norm(csvHead(key)), norm(BM.FIELD_BY_KEY.get(key).label), norm(key)].concat(ALIAS[key] || []);
+          return head.findIndex(h => names.includes(h));
+        };
+        const cols = hasHeader ? Object.fromEntries(CSV_COLS.map(k => [k, colOf(k)])) : { name: 0, category: 1, dataOwner: 2, priority: 3 };
+        const start = hasHeader ? 1 : 0;
         const have = existingNames();
         const add = [];
-        let skipped = 0;
+        let skipped = 0, unknown = 0;
         rows.slice(start).forEach(r => {
-          const cell = k => (cols[k] >= 0 && r[cols[k]] != null ? AM.limitText(r[cols[k]]).trim().slice(0, 300) : "");
+          const cell = k => (cols[k] >= 0 && cols[k] != null && r[cols[k]] != null ? AM.limitText(r[cols[k]]).trim().slice(0, 300) : "");
           const name = cell("name");
           if (!name) return;
           if (have.has(nameKey(name))) { skipped++; return; }
           have.add(nameKey(name));
-          const catText = cell("category");
-          const category = BM.CATEGORIES.find(c => c.toLowerCase() === catText.toLowerCase()) || (catText ? "Other" : "");
-          add.push(BM.sanitiseEntry({ name, category, dataOwner: cell("dataOwner"), priority: cell("priority") }));
+          const raw = { name };
+          CSV_COLS.forEach(k => {
+            if (k === "name") return;
+            const v = cell(k);
+            if (!v) return;
+            const f = BM.FIELD_BY_KEY.get(k);
+            if (k === "category") { raw.category = BM.CATEGORIES.find(c => c.toLowerCase() === v.toLowerCase()) || "Other"; return; }
+            if (f.type === "date") { const d = importDate(v); if (d) raw[k] = d; else unknown++; return; }
+            const clean = BM.cleanValue(f, v);
+            if (clean) raw[k] = clean; else unknown++;
+          });
+          add.push(BM.sanitiseEntry(raw));
         });
         const room = BM.MAX_ITEMS - reg.items.length;
         if (!add.length) { toast(`Nothing to add from ${file.name}${skipped ? `: ${skipped} already in the register` : ""}.`); return; }
@@ -839,6 +1107,7 @@
         const choice = await ask("Add systems from CSV?", [
           `${plural(n, "system")} will be added to your register from ${file.name}.`,
           skipped ? `${skipped} already in the register will be skipped.` : "",
+          unknown ? `${plural(unknown, "value")} not matching one of the choices or a date will be left blank.` : "",
           add.length > room ? `Only ${room} more can be added: the register holds up to ${BM.MAX_ITEMS} systems.` : ""
         ].filter(Boolean), [["Add them", "add", "btn-primary"], ["Cancel", "cancel"]]);
         if (choice !== "add") return;
@@ -936,7 +1205,7 @@
     c.querySelectorAll("[data-addlog-for]").forEach(a => a.addEventListener("click", ev => { ev.preventDefault(); navigate("addlog", a.dataset.addlogFor); }));
     c.querySelectorAll("[data-filter-rag]").forEach(a => a.addEventListener("click", ev => {
       ev.preventDefault();
-      filters = { q: "", category: "", priority: "", status: "", rag: a.dataset.filterRag };
+      filters = Object.assign({}, BLANK_FILTERS, { rag: a.dataset.filterRag });
       navigate("list");
     }));
     c.querySelectorAll("[data-action=import]").forEach(b => b.addEventListener("click", () => $("file-input").click()));
@@ -961,16 +1230,21 @@
     if (view === "list") {
       $("f-q").addEventListener("input", ev => { filters.q = ev.target.value; renderListTable(); });
       c.querySelectorAll("[data-filter]").forEach(s => s.addEventListener("change", () => { filters[s.dataset.filter] = s.value; renderListTable(); }));
+      $("f-incomplete").addEventListener("change", ev => { filters.incomplete = ev.target.checked; renderListTable(); });
+      $("btn-export-shown").addEventListener("click", () => exportExcel(true));
+      bindBulk(renderListTable);
       renderListTable();
     }
     if (view === "log") {
       $("lf-q").addEventListener("input", ev => { logFilters.q = ev.target.value; renderLogTable(); });
       c.querySelectorAll("[data-logfilter]").forEach(s => s.addEventListener("change", () => { logFilters[s.dataset.logfilter] = s.value; renderLogTable(); }));
+      bindBulk(renderLogTable);
       renderLogTable();
     }
     if (view === "edit") {
       const e = findItem(editId);
       bindRowActions(c.querySelector(".bk-edit-actions"));
+      bindEditNav(e);
       bindForm(c, e, BM.FIELDS, BM.FIELD_BY_KEY);
       $("related-log").innerHTML = relatedLog(e);
       bindRowActions($("related-log"));
@@ -978,7 +1252,29 @@
     if (view === "logedit") {
       const x = findLog(editId);
       bindRowActions(c.querySelector(".bk-edit-actions"));
+      bindEditNav(x);
       bindForm(c, x, BM.LOG_FIELDS, BM.LOG_FIELD_BY_KEY);
+    }
+    if (view === "fill") {
+      $("fill-missing").addEventListener("change", ev => { fillMissingOnly = ev.target.checked; render(); });
+      c.querySelectorAll("[data-fill]").forEach(inp => {
+        const handler = () => {
+          const e = findItem(inp.dataset.id);
+          const f = BM.FIELD_BY_KEY.get(inp.dataset.fill);
+          if (!e || !f) return;
+          e[f.key] = BM.cleanValue(f, inp.value);
+          save();
+        };
+        inp.addEventListener(inp.tagName === "SELECT" ? "change" : "input", handler);
+        // Enter moves down the column, like a spreadsheet
+        inp.addEventListener("keydown", ev => {
+          if (ev.key !== "Enter" || inp.tagName === "SELECT") return;
+          ev.preventDefault();
+          const col = Array.from(c.querySelectorAll(`[data-fill="${inp.dataset.fill}"]`));
+          const next = col[col.indexOf(inp) + 1];
+          if (next) next.focus();
+        });
+      });
     }
     if (view === "plan") {
       c.querySelectorAll("[data-plan]").forEach(el => {
@@ -1026,6 +1322,7 @@
         toast(`Added ${plural(n, "system")} from the software register.`);
       });
       $("btn-csv").addEventListener("click", () => $("csv-input").click());
+      $("btn-csv-template").addEventListener("click", downloadCsvTemplate);
     }
     if (view === "school") {
       c.querySelectorAll("[data-school]").forEach(el => el.addEventListener("input", () => {
@@ -1033,6 +1330,29 @@
         save();
       }));
     }
+  }
+
+  // Previous, Next and Next-incomplete on an edit page, and the "where each question comes from" switch
+  function bindEditNav(cur) {
+    const log = view === "logedit";
+    const go = id => { if (id) navigate(log ? "logedit" : "edit", id, { replace: true }); };
+    const pos = () => navOrder.indexOf(cur.id);
+    $("content").querySelectorAll("[data-nav]").forEach(b => b.addEventListener("click", () => {
+      const kind = b.dataset.nav;
+      if (kind === "prev") go(navOrder[pos() - 1]);
+      else if (kind === "next") go(navOrder[pos() + 1]);
+      else {
+        const t = today();
+        const rest = navOrder.slice(pos() + 1).filter(id => { const x = findItem(id); return x && x.status !== "Retired" && isIncomplete(x, BM.evaluate(x, t, reg.log)); });
+        if (rest.length) go(rest[0]); else toast("No more systems after this one have details still to fill in.");
+      }
+    }));
+    $("btn-why").addEventListener("click", () => {
+      showWhy = !showWhy;
+      $("edit-page").classList.toggle("bk-hide-why", !showWhy);
+      $("btn-why").setAttribute("aria-pressed", String(showWhy));
+      $("btn-why").textContent = (showWhy ? "Hide" : "Show") + " where each question comes from";
+    });
   }
 
   function duplicate(id) {
@@ -1063,8 +1383,9 @@
     reg.items = reg.items.filter(x => x.id !== id);
     reg.log.forEach(x => { x.systems = x.systems.filter(s => s !== id); });
     saveNow();
-    if (view === "edit") { view = "list"; editId = null; }
-    navigate(view);
+    const wasEdit = view === "edit";
+    if (wasEdit) { view = "list"; editId = null; }
+    navigate(view, null, { replace: wasEdit });
     toast(`Deleted "${displayName(e)}".`);
   }
 
@@ -1090,8 +1411,9 @@
     if (choice !== "delete") return;
     reg.log = reg.log.filter(y => y.id !== id);
     saveNow();
-    if (view === "logedit") { view = "log"; editId = null; }
-    navigate(view);
+    const wasEdit = view === "logedit";
+    if (wasEdit) { view = "log"; editId = null; }
+    navigate(view, null, { replace: wasEdit });
     toast(`Deleted "${logName(x)}".`);
   }
 
@@ -1103,18 +1425,29 @@
     return ws;
   }
 
-  function exportExcel() {
+  function filterSummary() {
+    const bits = [];
+    if (filters.q.trim()) bits.push(`Search: "${filters.q.trim()}"`);
+    [["category", "Category"], ["priority", "Priority"], ["status", "Status"], ["rag", "Check"]].forEach(([k, l]) => { if (filters[k]) bits.push(`${l}: ${filters[k]}`); });
+    if (filters.incomplete) bits.push("Only systems with details still to fill in");
+    return bits.length ? bits.join("; ") : "None (every system)";
+  }
+
+  // shownOnly: just the systems the list is showing now, as a report (not a backup)
+  function exportExcel(shownOnly) {
+    shownOnly = shownOnly === true;
     leaveEdit();
     const t = today();
     const wb = XLSX.utils.book_new();
-    const sum = BM.summarise(reg, t);
+    const items = shownOnly ? shownRows().map(x => x.e) : reg.items;
+    const sum = BM.summarise(Object.assign({}, reg, { items }), t);
 
     const info = [
       [TITLE],
       ["School", reg.school.name],
       ["URN", reg.school.urn],
       ["Exported on", t],
-      ["Systems", reg.items.length],
+      ...(shownOnly ? [["Report type", "Only the systems shown in the backup list when this was exported"], ["Filters applied", filterSummary()], ["Systems in this report", items.length], ["Systems in the register", reg.items.length]] : [["Systems", reg.items.length]]),
       ["Red", sum.Red], ["Amber", sum.Amber], ["Green", sum.Green], ["Retired", sum.Retired],
       ["Log entries", reg.log.length],
       ["Last restore test", sum.lastTest],
@@ -1122,13 +1455,14 @@
       [],
       ["Checks", `Red and Amber are worked out on the export date. Thresholds: restore test older than ${BM.THRESHOLDS.restoreTestWarnMonths} months (Amber) or ${BM.THRESHOLDS.restoreTestMaxMonths} months (Red for critical and high priority), backup success not checked for ${BM.THRESHOLDS.successCheckWarnDays} days, reviews older than ${BM.THRESHOLDS.reviewMonths} months.`],
       ["Security", "This register must never hold passwords, encryption keys or recovery codes. It records only where they are kept."],
-      ["Import", "Import this file on the Backup and Disaster Recovery Register page to restore it exactly."]
+      shownOnly ? ["Import", "This is a report of part of the register, so it cannot be used to restore it. Use Export Excel on the full register for a backup."]
+        : ["Import", "Import this file on the Backup and Disaster Recovery Register page to restore it exactly."]
     ];
     XLSX.utils.book_append_sheet(wb, sheet(info, [18, 90]), "Info");
 
     const header = ["ID"].concat(BM.FIELDS.map(f => f.label), ["Latest restore test", "Latest restore result", "Check", "Reasons"]);
     const rows = [header];
-    reg.items.forEach(e => {
+    items.forEach(e => {
       const r = BM.evaluate(e, t, reg.log);
       const lr = BM.lastRestore(e, reg.log);
       rows.push([e.id].concat(BM.FIELDS.map(f => cellValue(e[f.key])), [lr ? lr.date : "", lr ? lr.result : "", r.rag, r.reasons.map(x => `${x.level}: ${x.text}`).join("\n")]));
@@ -1139,7 +1473,8 @@
 
     const logHeader = ["ID"].concat(BM.LOG_FIELDS.map(f => f.label), ["Against the recovery time"]);
     const logRows = [logHeader];
-    reg.log.forEach(x => logRows.push([x.id].concat(BM.LOG_FIELDS.map(f => f.key === "systems" ? systemNames(x.systems).join("; ") : cellValue(x[f.key])), [rtoText(x)])));
+    const exportLog = shownOnly ? reg.log.filter(x => x.systems.some(id => items.some(e => e.id === id))) : reg.log;
+    exportLog.forEach(x => logRows.push([x.id].concat(BM.LOG_FIELDS.map(f => f.key === "systems" ? systemNames(x.systems).join("; ") : cellValue(x[f.key])), [rtoText(x)])));
     const wsL = sheet(logRows, logHeader.map((h, i) => (i === 0 ? 22 : /Issues|Actions agreed/.test(h) ? 50 : Math.max(14, Math.min(30, h.length)))));
     wsL["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(logRows.length - 1, 1), c: logHeader.length - 1 } }) };
     XLSX.utils.book_append_sheet(wb, wsL, SHEET_LOG);
@@ -1154,9 +1489,9 @@
     XLSX.utils.book_append_sheet(wb, sheet(plan, [40, 50, 20, 40]), SHEET_PLAN);
 
     const att = [["Area", "Item", "Check", "Issue", "Owner"]];
-    sum.plan.reasons.forEach(x => att.push(["DR plan", "Disaster recovery plan", x.level, x.text, reg.plan.drLead]));
-    reg.items.forEach(e => BM.evaluate(e, t, reg.log).reasons.forEach(x => att.push(["Backup", e.name, x.level, x.text, e.dataOwner])));
-    reg.log.filter(BM.logNeedsAttention).forEach(x => att.push(["Restore log", logName(x), "Amber", "Actions not marked done: " + (x.actions || "none recorded"), x.testedBy]));
+    if (!shownOnly) sum.plan.reasons.forEach(x => att.push(["DR plan", "Disaster recovery plan", x.level, x.text, reg.plan.drLead]));
+    items.forEach(e => BM.evaluate(e, t, reg.log).reasons.forEach(x => att.push(["Backup", e.name, x.level, x.text, e.dataOwner])));
+    exportLog.filter(BM.logNeedsAttention).forEach(x => att.push(["Restore log", logName(x), "Amber", "Actions not marked done: " + (x.actions || "none recorded"), x.testedBy]));
     if (att.length === 1) att.push(["Nothing needs attention."]);
     XLSX.utils.book_append_sheet(wb, sheet(att, [14, 34, 8, 90, 24]), "Needs attention");
 
@@ -1172,10 +1507,10 @@
     Object.keys(BM.RULES).forEach(k => BM.RULES[k].forEach(r => guide.push(["Check rules", k, "", "", r])));
     XLSX.utils.book_append_sheet(wb, sheet(guide, [16, 22, 40, 22, 70, 24, 80, 60]), "Field guide");
 
-    writeHiddenSheet(wb, { kind: HIDDEN_MARKER, schemaVersion: BM.SCHEMA_VERSION, exportedAt: new Date().toISOString(), school: reg.school, items: reg.items, log: reg.log, plan: reg.plan });
+    if (!shownOnly) writeHiddenSheet(wb, { kind: HIDDEN_MARKER, schemaVersion: BM.SCHEMA_VERSION, exportedAt: new Date().toISOString(), school: reg.school, items: reg.items, log: reg.log, plan: reg.plan });
 
     const name = reg.school.name ? "_" + reg.school.name.replace(/[^a-zA-Z0-9]/g, "_").slice(0, 60) : "";
-    const file = `Backup_DR_Register${name}_${t}.xlsx`;
+    const file = `Backup_DR_${shownOnly ? "Report" : "Register"}${name}_${t}.xlsx`;
     XLSX.writeFile(wb, file);
     toast("Exported: " + file);
   }
@@ -1446,9 +1781,11 @@
       navigate(a.dataset.view);
     });
     // Save any pending change when the page is closed or reloaded
+    window.addEventListener("popstate", () => { const r = parseRoute(); navigate(r.v, r.id, { pop: true }); });
     window.addEventListener("pagehide", () => { if (saveTimer) saveNow(); });
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && saveTimer) saveNow(); });
-    render();
+    const first = parseRoute();
+    if (first.v === "dashboard") render(); else navigate(first.v, first.id, { pop: true });
   }
 
   init();

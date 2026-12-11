@@ -8,6 +8,10 @@
 
   const COMING_SOON = ["ce", "register", "hardware", "accounts", "backup", "incidents"];
 
+  // Sections kept off the home page altogether (no card, not even "Coming soon").
+  // The page still works if opened directly. To bring one back, remove its id here.
+  const HIDDEN = ["accounts"];
+
   // id -> page, so a page can tell whether it is a preview
   const PAGES = {
     dfe: "dfe.html", ce: "ce.html", trust: "trust.html", register: "softwareregister.html",
@@ -45,10 +49,12 @@
     if (!live || !soon) return;
     CARD_ORDER.forEach(id => {
       const card = document.querySelector(`.tracker-card[data-feature="${id}"]`);
-      if (card) (isLive(id) ? live : soon).appendChild(card);
+      if (!card) return;
+      if (HIDDEN.includes(id)) { card.hidden = true; card.style.display = "none"; }
+      (isLive(id) ? live : soon).appendChild(card);
     });
     const wrap = document.getElementById("tools-soon-wrap");
-    if (wrap) wrap.hidden = !soon.querySelector(".tracker-card");
+    if (wrap) wrap.hidden = !soon.querySelector(".tracker-card:not([hidden])");
   }
 
   // A coming-soon page opened directly: label it as a preview
@@ -66,7 +72,7 @@
     title.insertAdjacentElement("afterend", tag);
   }
 
-  window.Features = { COMING_SOON: COMING_SOON.slice(), PAGES: Object.assign({}, PAGES), isLive };
+  window.Features = { COMING_SOON: COMING_SOON.slice(), HIDDEN: HIDDEN.slice(), PAGES: Object.assign({}, PAGES), isLive };
 
   // Run now (this script is loaded at the end of the page, after the cards)
   // and again once the page has loaded, in case it was loaded earlier

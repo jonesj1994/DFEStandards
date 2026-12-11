@@ -182,8 +182,19 @@ An entry "needs follow-up" when its actions are marked open, or when the result 
 - Saved in the browser under `backup_register_v1`, together with the school name and URN (filled in from the school chosen on the home page).
 - **Export** writes an Excel file with the sheets *Info*, *Backups*, *Restore log*, *DR plan*, *Needs attention* and *Field guide*, plus a hidden `_backup_register` sheet holding the exact register as JSON (split into 30,000-character cells).
 - **Import** reads the hidden sheet first. If it is missing or damaged, it reads the visible *Backups*, *Restore log* and *DR plan* sheets; log entries are linked back to systems by name. It offers **merge** (by ID, then by name) or **replace**. Files over 10 MB, non-`.xlsx` files, tracker exports and other registers' exports (software, hardware, accounts, incidents) are refused with a message saying what the file is and which page opens it.
-- **CSV import** adds a basic list (System or data, Category, Data owner, Priority).
+- **CSV import** adds systems from a spreadsheet. *Download the CSV template* on Quick add gives the heading row: System or data (the only required column), Category, Data owner, Priority, Backed up, Run by, How often, Recovery time, Recovery point, Offline copy, Last restore test and In the DR plan. Columns are found by heading, so they can be in any order or left out. Choices are matched ignoring capitals; a value that is not one of the choices, or a date that is not a date, is left blank (the confirmation says how many). A file with no heading row is read as name, category, owner and priority. Systems whose name is already in the register are skipped.
+- **Export the systems shown** (on the Backup list) writes a report of just the systems the list is showing, with the filters used recorded on the *Info* sheet. It has no hidden sheet, so it is a report and cannot be imported to restore the register.
 - Everything read from storage or a file is validated field by field: only known fields, only listed options for choices, real dates, hours as numbers, phone numbers as digits, text capped at 20,000 characters, and log links only to systems that exist.
+
+## Working with many systems
+
+- **Back and Forward buttons.** Each page has its own address (`backup.html#/list`, `#/edit/<id>`, `#/log`, `#/logedit/<id>`, `#/plan`, `#/quick`, `#/fill` and so on), so Back and Forward move between the register's pages and a page can be reloaded or bookmarked. Previous and Next on an edit page, and deleting an entry, replace the current history entry rather than adding one.
+- **Tick boxes and bulk changes.** Both the backup list and the restore log have a tick box on each row and a select-all for the rows shown. The bar that appears sets one answer on every ticked row, or deletes them, after a confirmation. Only rows shown by the current filters count, and a question that does not apply to a system (for example the supplier's own retention for on-site data) is skipped and counted.
+- **Details still to fill in.** A filter on the backup list for systems where it is not known whether they are backed up, or with no owner, priority, recovery time or point, or not confirmed as in the disaster recovery plan. *Next with details to fill in* on the edit page jumps to the next one.
+- **Fill in key details.** One table for data owner, priority, whether it is backed up, recovery time, recovery point, how often and whether it is in the DR plan, following the list's filters; Enter moves down a column.
+- **One Edit button per row.** Duplicate and Delete are on the edit page (and Delete in bulk), so a row is not three buttons wide.
+- **Edit page.** Previous and Next move through the systems as the list showed them, the sticky bar keeps the buttons in view, and the source links under each question are hidden until *Show where each question comes from* is pressed.
+- **Blank answers.** Unlike the software register, a blank "Is it backed up?" is never skipped: it is reported as "not known whether it is backed up" (Red for critical and high priority systems), so nothing silently escapes the checks.
 
 ## Not confirmed from the sources
 

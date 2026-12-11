@@ -124,3 +124,32 @@ a.btn { text-decoration: none; }
 @media (max-width: 768px) {
   .bk-filters-log { grid-template-columns: 1fr 1fr; }
 }
+
+/* ── List: selection, bulk changes ── */
+.bk-table .bk-selcol { width: 34px; padding-right: 0; }
+.bk-table th.bk-selcol { padding: 8px 4px 8px 10px; }
+.bk-none { color: #505a5f; font-style: italic; }
+.bk-incomplete { margin: 4px 0 0; display: flex; }
+.bk-bulk { margin: 10px 0; border-left: 4px solid var(--dfe-blue); }
+.bk-bulk-count { margin: 0 0 8px; font-weight: 700; }
+.bk-bulk-row { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: flex-end; }
+.bk-bulk-row .form-field { margin: 0; min-width: 190px; }
+.bk-bulk-row .btn { margin-bottom: 2px; }
+.bk-values { margin: 6px 0 12px; padding-left: 20px; font-size: 14px; line-height: 1.6; }
+
+/* ── Edit page ── */
+.bk-edit-top { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.bk-pos { color: #505a5f; font-size: 14px; }
+#btn-why { margin-left: auto; }
+.bk-hide-why .bk-why { display: none; }
+.bk-sticky-actions { position: sticky; bottom: 0; z-index: 3; background: #fff; border-top: 1px solid #d0d0d0; padding: 10px 0; margin: 12px 0 0; }
+
+/* ── Fill in key details ── */
+.bk-fill-table td { vertical-align: top; }
+.bk-fill-table td input, .bk-fill-table td select { width: 100%; min-width: 130px; }
+.summary-table tbody th.bk-fill-what { background: transparent; color: #0b0c0c; border-bottom: 1px solid #e8e8e8; padding: 8px 10px; text-align: left; font-weight: 700; min-width: 150px; }
+.bk-fill-what .bk-sub { font-weight: 400; }
+@media (max-width: 640px) {
+  .bk-bulk-row .form-field { min-width: 100%; }
+  #btn-why { margin-left: 0; }
+}
