@@ -230,7 +230,21 @@
   }
 
   // ── Routing ────────────────────────────────────────────────────────────────
-  function navigate(v, id) {
+  // Every page has its own address (hardware.html#/list, #/edit/<id>, ...), so the
+  // browser's Back and Forward buttons move between pages instead of leaving the register.
+  //   opts.pop     - we are following Back or Forward (or the opening address): don't add history
+  //   opts.replace - swap the current history entry instead of adding one (Previous / Next, delete)
+  const ROUTE_VIEWS = ["dashboard", "list", "edit", "quick", "school", "guide", "fill"];
+  const routeHash = (v, id) => v === "dashboard" ? "" : "#/" + v + (v === "edit" && id ? "/" + encodeURIComponent(id) : "");
+  function parseRoute() {
+    const m = /^#\/([a-z]+)(?:\/([^/]+))?$/.exec(location.hash || "");
+    if (!m || !ROUTE_VIEWS.includes(m[1])) return { v: "dashboard", id: null };
+    let id = null;
+    try { id = m[2] ? decodeURIComponent(m[2]) : null; } catch (e) { id = null; }
+    return { v: m[1] === "edit" && !id ? "list" : m[1], id };
+  }
+  function navigate(v, id, opts) {
+    opts = opts || {};
     leaveEdit();
     selected.clear();             // a selection never carries over to another page, so a bulk change or delete can't reach rows that are out of sight
     if (v === "add") {
@@ -248,7 +262,15 @@
     }
     view = v;
     editId = v === "edit" ? id : null;
-    if (view === "edit" && !findItem(editId)) view = "list";
+    let corrected = false;
+    if (view === "edit" && !findItem(editId)) { view = "list"; editId = null; corrected = true; }
+    if (!opts.pop || corrected) {
+      const want = routeHash(view, editId);
+      if (want !== location.hash) {
+        const url = location.pathname + location.search + want;
+        try { (opts.replace || corrected ? history.replaceState : history.pushState).call(history, null, "", url); } catch (e) { /* history unavailable */ }
+      }
+    }
     render();
     window.scrollTo(0, 0);
     $("sidebar").classList.remove("open");
@@ -1306,7 +1328,7 @@
     if (view === "edit") {
       const e = findItem(editId);
       bindRowActions($("edit-actions"));
-      const go = id => { if (id) navigate("edit", id); };
+      const go = id => { if (id) navigate("edit", id, { replace: true }); };
       const pos = () => navOrder.indexOf(e.id);
       c.querySelectorAll("[data-nav]").forEach(b => b.addEventListener("click", () => {
         const kind = b.dataset.nav;
@@ -1464,7 +1486,7 @@
     reg.items = reg.items.filter(x => x.id !== id);
     saveNow();
     if (view === "edit") { view = "list"; editId = null; }
-    navigate(view);
+    navigate(view, null, { replace: true });
     toast(`Deleted "${displayName(e)}".`);
   }
 
@@ -1789,9 +1811,11 @@
       navigate(a.dataset.view);
     });
     // Save any pending change when the page is closed or reloaded
+    window.addEventListener("popstate", () => { const r = parseRoute(); navigate(r.v, r.id, { pop: true }); });
     window.addEventListener("pagehide", () => { if (saveTimer) saveNow(); });
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && saveTimer) saveNow(); });
-    render();
+    const first = parseRoute();
+    if (first.v === "dashboard") render(); else navigate(first.v, first.id, { pop: true });
   }
 
   init();
