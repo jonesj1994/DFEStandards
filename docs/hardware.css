@@ -182,3 +182,10 @@ a.btn { text-decoration: none; }
 }
 .summary-table tbody th.hw-fill-what { background: transparent; color: #0b0c0c; border-bottom: 1px solid #e8e8e8; padding: 8px 10px; }
 .hw-fill-what .hw-sub { font-weight: 400; color: #505a5f; }
+
+/* ── Duplicate flags, CSV values ── */
+.hw-dupflag { display: block; margin-top: 3px; font-size: 11px; font-weight: 700; color: #942514; }
+.hw-dupflag::before { content: "\26A0\FE0F  "; }
+.hw-values { margin: 6px 0 0; padding-left: 20px; font-size: 14px; line-height: 1.6; }
+.qa-values { margin-top: 10px; }
+.qa-values summary { cursor: pointer; font-weight: 700; }

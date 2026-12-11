@@ -47,13 +47,17 @@
     ["assetTag", "Asset number"], ["type", "Type"], ["makeModel", "Make and model"], ["where", "Where or who"],
     ["osText", "OS or firmware"], ["supportEnd", "Support ends"], ["status", "Status"], ["rag", "Check"]
   ];
-  const BLANK_FILTERS = Object.freeze({ q: "", type: "", status: "", site: "", ownership: "", rag: "", incomplete: false });
+  const BLANK_FILTERS = Object.freeze({ q: "", type: "", status: "", site: "", ownership: "", rag: "", incomplete: false, duplicates: false });
   // Checks that mean "a detail has not been filled in yet" (as opposed to a real problem)
   const INCOMPLETE_CODES = ["no-identity", "no-location", "no-support-date", "encryption-unknown", "malware-unknown",
     "screen-lock-unknown", "firewall-unknown", "admin-unknown", "not-managed", "updates-unknown"];
   // Quick add: details shared by every device added in one go
   const SHARED_FIELDS = ["assignment", "ownership", "condition", "purchaseDate", "supplier", "warrantyEnd"];
   const MAX_FILL_ROWS = 300;
+  // Columns in the blank CSV template, and which of them are a choice from a list
+  const CSV_TEMPLATE_COLS = ["assetTag", "type", "make", "model", "serialNumber", "site", "room", "assignment", "assignedTo", "ownership",
+    "os", "osVersion", "supportEnd", "purchaseDate", "warrantyEnd", "supplier"];
+  const CSV_CHOICES = ["type", "assignment", "ownership"];
   const NUM_PAD = 4;
 
   let reg = HM.emptyState();
@@ -108,12 +112,40 @@
   const ragPill = r => `<span class="rag-pill ${RAG_CLASS[r] || "not-set"}">${esc(r)}</span>`;
   const sortValue = (e, key) => key === "makeModel" ? makeModel(e) : key === "where" ? where(e) : key === "osText" ? osText(e) : String(e[key] || "");
   // Records with the same serial number, or (if no serial) the same asset number, are the same device
+  // ("N/A", "unknown" and the like are not real serial numbers, so they never make two devices the same)
   const deviceKey = e => {
     const s = String(e.serialNumber || "").trim().toLowerCase();
-    if (s) return "s|" + s;
+    if (s && !PLACEHOLDER.test(s)) return "s|" + s;
     const a = String(e.assetTag || "").trim().toLowerCase();
-    return a ? "a|" + a : "";
+    return a && !PLACEHOLDER.test(a) ? "a|" + a : "";
   };
+
+  // Duplicate asset numbers and serial numbers. A number shared by two assets
+  // is a data-entry slip (or the same device entered twice), so it is flagged
+  // here. It is not one of the Red/Amber/Green checks: no standard asks for it.
+  // "N/A", "unknown" and the like are not real numbers, so they are never flagged.
+  const PLACEHOLDER = /^(n\/?a|none|nil|unknown|tbc|tba|not recorded|-+|\?+)$/i;
+  function dupMaps() {
+    const maps = { assetTag: new Map(), serialNumber: new Map() };
+    reg.items.forEach(e => ["assetTag", "serialNumber"].forEach(k => {
+      const v = trimmed(e[k]).toLowerCase();
+      if (!v || PLACEHOLDER.test(v)) return;
+      if (!maps[k].has(v)) maps[k].set(v, []);
+      maps[k].get(v).push(e);
+    }));
+    return maps;
+  }
+  // The other assets sharing this one's asset number and serial number
+  function dupsOf(e, maps) {
+    const out = { assetTag: [], serialNumber: [] };
+    ["assetTag", "serialNumber"].forEach(k => {
+      const list = maps[k].get(trimmed(e[k]).toLowerCase());
+      if (list && list.length > 1) out[k] = list.filter(x => x !== e);
+    });
+    return out;
+  }
+  const hasDup = d => d.assetTag.length > 0 || d.serialNumber.length > 0;
+  const dupCount = () => { const m = dupMaps(); return reg.items.filter(e => hasDup(dupsOf(e, m))).length; };
 
   // ── Saving ─────────────────────────────────────────────────────────────────
   function saveNow() {
@@ -343,6 +375,7 @@
         <a href="#" data-view="guide">How the checks work</a></p>
       ${reviewBanner(t)}
       <div class="dashboard-grid hw-counts">${cards}</div>
+      ${dupNotice()}
       <h3>Needs attention</h3>
       ${lists || `<p class="hw-muted">Nothing needs attention. Keep the register up to date whenever something changes.</p>`}
       <div class="hw-two-col">
@@ -354,6 +387,13 @@
       <div class="card hw-table-wrap"><table class="summary-table"><thead><tr><th scope="col">Operating system or firmware</th><th scope="col">Assets</th><th scope="col">Earliest support end</th></tr></thead><tbody>${osRows || `<tr><td colspan="3">None</td></tr>`}</tbody></table></div>
       ${evidenceBlock()}
     </div>`;
+  }
+
+  function dupNotice() {
+    const n = dupCount();
+    return n ? `<div class="card card-body hw-banner" role="status"><strong>${plural(n, "asset")} share an asset number or serial number with another asset.</strong>
+      Each device should have its own. Check whether one has been entered twice or mistyped.
+      <div class="hw-actions"><a href="#" class="btn btn-secondary btn-sm" data-show-dups>Show them</a></div></div>` : "";
   }
 
   function evidenceBlock() {
@@ -402,6 +442,11 @@
         <div class="form-field"><label for="f-rag">Check</label>
           <select id="f-rag" data-filter="rag">${opt(RAG_LIST, filters.rag, "All results")}</select></div>
       </div>
+      <div class="card card-body hw-banner" id="dup-banner" role="status" hidden>
+        <strong id="dup-banner-text"></strong>
+        <button type="button" class="btn btn-secondary btn-sm" data-show-dups>Show them</button>
+      </div>
+      <label class="hw-check hw-incomplete"><input type="checkbox" id="f-duplicates" ${filters.duplicates ? "checked" : ""} /> Only assets sharing an asset number or serial number with another</label>
       <label class="hw-check hw-incomplete"><input type="checkbox" id="f-incomplete" ${filters.incomplete ? "checked" : ""} /> Only assets with details still to fill in <span class="hw-muted">(no asset number, location or support date, or security answers not given)</span></label>
       <p class="hw-muted" id="list-count" role="status" aria-live="polite"></p>
       <div class="card card-body hw-bulk" id="bulk-bar" hidden>
@@ -441,7 +486,9 @@
   function filteredRows() {
     const t = today();
     const q = filters.q.trim().toLowerCase();
+    const dm = filters.duplicates ? dupMaps() : null;
     return reg.items.map(e => ({ e, r: HM.evaluate(e, t) })).filter(({ e, r }) =>
+      (!dm || hasDup(dupsOf(e, dm))) &&
       (!q || [e.assetTag, e.serialNumber, e.make, e.model, e.site, e.room, e.assignedTo, e.os].join(" ").toLowerCase().includes(q)) &&
       (!filters.type || e.type === filters.type) &&
       (!filters.status || e.status === filters.status) &&
@@ -475,12 +522,18 @@
       const arrow = s === "ascending" ? "&#9650;" : s === "descending" ? "&#9660;" : "";
       return `<th scope="col" aria-sort="${s}"><button type="button" class="hw-sort" data-sort="${k}">${esc(label)} <span aria-hidden="true">${arrow}</span></button></th>`;
     }).join("") + `<th scope="col"><span class="visually-hidden">Edit</span></th>`;
+    const dm = dupMaps();
+    const total = dupCount();
+    $("dup-banner").hidden = !total || filters.duplicates;
+    $("dup-banner-text").textContent = total ? `${plural(total, "asset")} share an asset number or serial number with another asset.` : "";
     const body = rows.map(({ e, r }) => {
       const tag = trimmed(e.assetTag);
       const label = tag ? esc(tag) : e.serialNumber ? `S/N ${esc(e.serialNumber)}` : '<span class="hw-none">No number yet</span>';
+      const dd = dupsOf(e, dm);
+      const flags = (dd.assetTag.length ? '<span class="hw-dupflag">Duplicate asset number</span>' : "") + (dd.serialNumber.length ? '<span class="hw-dupflag">Duplicate serial number</span>' : "");
       return `<tr>
       <td class="hw-selcol"><input type="checkbox" data-select="${esc(e.id)}" ${selected.has(e.id) ? "checked" : ""} aria-label="Select ${esc(displayName(e))}" /></td>
-      <td><a href="#" data-edit="${esc(e.id)}">${label}</a>${tag && e.serialNumber ? `<span class="hw-sub">S/N ${esc(e.serialNumber)}</span>` : ""}</td>
+      <td><a href="#" data-edit="${esc(e.id)}">${label}</a>${tag && e.serialNumber ? `<span class="hw-sub">S/N ${esc(e.serialNumber)}</span>` : ""}${flags}</td>
       <td class="hw-nowrap">${esc(e.type)}</td><td>${esc(makeModel(e))}</td><td>${esc(where(e))}</td><td>${esc(osText(e))}</td>
       <td class="hw-nowrap">${esc(fmt(e.supportEnd))}</td><td class="hw-nowrap">${esc(e.status)}</td>
       <td>${ragPill(r.rag)}${r.reasons.length ? `<span class="hw-reason-count">${plural(r.reasons.length, "issue")}</span>` : ""}</td>
@@ -599,7 +652,7 @@
     const rows = all.slice(0, MAX_FILL_ROWS);
     const body = rows.map(({ e }) => `<tr>
       <th scope="row" class="hw-fill-what">${esc(e.type || "Asset")}<span class="hw-sub">${esc(makeModel(e)) || "&nbsp;"}</span></th>
-      ${FILL_COLS.map(([k, label]) => `<td><input type="text" data-fill="${k}" data-id="${esc(e.id)}" value="${esc(e[k])}" aria-label="${esc(label)}: ${esc(displayName(e))}" autocomplete="off" />${k === "serialNumber" ? '<span class="hw-dup" data-dup hidden>Already used by another asset</span>' : ""}</td>`).join("")}
+      ${FILL_COLS.map(([k, label]) => `<td><input type="text" data-fill="${k}" data-id="${esc(e.id)}" value="${esc(e[k])}" aria-label="${esc(label)}: ${esc(displayName(e))}" autocomplete="off" />${k === "serialNumber" || k === "assetTag" ? `<span class="hw-dup" data-dup hidden>Already used by another asset</span>` : ""}</td>`).join("")}
       <td class="hw-row-actions"><a href="#" class="btn btn-secondary btn-sm" data-edit="${esc(e.id)}" aria-label="Open ${esc(displayName(e))}">Open</a></td>
     </tr>`).join("");
     return `<div class="hw-page hw-wide">
@@ -679,6 +732,7 @@
         <span class="hw-muted" style="margin-left:8px">Only empty fields are filled in. Check them afterwards.</span>
       </div>
       <div id="rag-panel" class="card card-body hw-rag-panel" aria-live="polite"></div>
+      <div id="dup-panel" class="card card-body hw-banner" aria-live="polite" hidden></div>
       ${groups}
       <div class="hw-actions hw-sticky-actions" id="edit-actions">
         <a href="#" class="btn btn-primary" data-view="list">Done</a>
@@ -701,6 +755,18 @@
     p.innerHTML = `<div class="hw-rag-head"><strong>Check:</strong> ${ragPill(r.rag)}</div>` +
       (r.rag === "Closed" ? `<p class="hw-muted">Disposed of or lost, with everything recorded. Kept for the record.</p>`
         : items ? `<ul class="hw-reasons">${items}</ul>` : `<p class="hw-muted">No issues found.</p>`) + info;
+  }
+
+  function updateDupPanel(e) {
+    const p = $("dup-panel");
+    if (!p) return;
+    const d = dupsOf(e, dupMaps());
+    const parts = [["asset number", "assetTag", d.assetTag], ["serial number", "serialNumber", d.serialNumber]].filter(x => x[2].length);
+    p.hidden = !parts.length;
+    p.innerHTML = parts.map(([label, key, others]) =>
+      `<p style="margin:0 0 4px"><strong>This ${label} is also used by:</strong> ${others.slice(0, 5).map(o => `<a href="#" data-edit="${esc(o.id)}">${esc(displayName(o))}</a>`).join(", ")}${others.length > 5 ? ` and ${others.length - 5} more` : ""}.</p>`).join("") +
+      (parts.length ? `<p class="hw-muted" style="margin:4px 0 0">Each device should have its own. If it is the same device entered twice, delete one.</p>` : "");
+    bindRowActions(p);
   }
 
   function updateVisibility(e) {
@@ -798,7 +864,18 @@
         <p style="margin-top:0">Add assets from a spreadsheet saved as CSV, for example an export from Intune, Google Admin or your network management platform. Use a header row; these column names are recognised:</p>
         <p class="hw-muted">${HM.FIELDS.filter(f => f.type !== "checks").map(f => esc(f.label)).join(" · ")}</p>
         <p>Dates can be dd/mm/yyyy or yyyy-mm-dd. Devices already in the register (same serial number, or the same asset number when there is no serial) are skipped.</p>
-        <button type="button" class="btn btn-secondary" id="btn-csv">&#8593; Choose a CSV file</button>
+        <div class="hw-actions">
+          <button type="button" class="btn btn-secondary" id="btn-csv-template">&#8595; Download a blank CSV template</button>
+          <button type="button" class="btn btn-secondary" id="btn-csv">&#8593; Choose a CSV file</button>
+        </div>
+        <details class="qa-values">
+          <summary>What to type in each column of the template</summary>
+          <p class="hw-muted">The template has the main columns. Open it in Excel or Google Sheets, add one row per device and save it as CSV. Any column left empty is simply not filled in.</p>
+          <ul class="hw-values">
+            <li><strong>Dates</strong>: 31/08/2026 or 2026-08-31.</li>
+            ${CSV_CHOICES.map(k => { const f = HM.FIELD_BY_KEY.get(k); return `<li><strong>${esc(f.label)}</strong>: ${f.options.map(o => esc(o)).join(" &middot; ")}.</li>`; }).join("")}
+          </ul>
+        </details>
       </div>
     </div>`;
   }
@@ -921,6 +998,21 @@
     return rows;
   }
 
+  // A header row with the main columns, ready to fill in. UTF-8 with a byte
+  // order mark, so Excel reads it correctly.
+  function downloadCsvTemplate() {
+    const head = CSV_TEMPLATE_COLS.map(k => HM.FIELD_BY_KEY.get(k).label).join(",") + "\r\n";
+    const url = URL.createObjectURL(new Blob(["\ufeff" + head], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "hardware-register-template.csv";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast("Template downloaded. Add one row per device, save it as CSV, then choose the file here.");
+  }
+
   function importCSV(file) {
     if (!file) return;
     if (!/\.csv$/i.test(file.name || "")) { toast(`Import failed: "${file.name}" is not a .csv file.`); return; }
@@ -943,9 +1035,18 @@
         const room = HM.MAX_ITEMS - reg.items.length;
         if (!add.length) { toast(`Nothing to add from ${file.name}${skipped ? `: ${skipped} already in the register` : ""}.`); return; }
         const n = Math.min(add.length, room);
+        // Asset numbers already used (by the register, or earlier in the file) are allowed but flagged
+        const used = new Set(reg.items.map(e => trimmed(e.assetTag).toLowerCase()).filter(t => t && !PLACEHOLDER.test(t)));
+        let clash = 0;
+        add.slice(0, n).forEach(e => {
+          const t = trimmed(e.assetTag).toLowerCase();
+          if (!t || PLACEHOLDER.test(t)) return;
+          if (used.has(t)) clash++; else used.add(t);
+        });
         const choice = await ask("Add assets from CSV?", [
           `${plural(n, "asset")} will be added to your register from ${file.name}.`,
           skipped ? `${skipped} already in the register will be skipped.` : "",
+          clash ? `${plural(clash, "asset")} use an asset number that is already taken. They will be added and flagged as duplicates in the asset list.` : "",
           add.length > room ? `Only ${room} more can be added: the register holds up to ${HM.MAX_ITEMS} assets.` : ""
         ].filter(Boolean), [["Add them", "add", "btn-primary"], ["Cancel", "cancel"]]);
         if (choice !== "add") return;
@@ -1016,6 +1117,11 @@
       filters = Object.assign({}, BLANK_FILTERS, { rag: a.dataset.filterRag });
       navigate("list");
     }));
+    c.querySelectorAll("[data-show-dups]").forEach(b => b.addEventListener("click", ev => {
+      ev.preventDefault();
+      filters = Object.assign({}, BLANK_FILTERS, { duplicates: true });
+      if (view === "list") render(); else navigate("list");
+    }));
     c.querySelectorAll("[data-action=import]").forEach(b => b.addEventListener("click", () => $("file-input").click()));
     if (view === "dashboard") {
       bindRowActions(c.querySelector(".hw-page"));
@@ -1047,6 +1153,7 @@
       c.querySelectorAll("[data-filter]").forEach(s => s.addEventListener("change", () => { filters[s.dataset.filter] = s.value; renderListTable(); }));
       $("btn-mark-checked").addEventListener("click", markShownChecked);
       $("f-incomplete").addEventListener("change", ev => { filters.incomplete = ev.target.checked; renderListTable(); });
+      $("f-duplicates").addEventListener("change", ev => { filters.duplicates = ev.target.checked; renderListTable(); });
       const bf = $("bulk-field");
       const setBulkValue = () => { $("bulk-value-wrap").innerHTML = bulkValueInput(bf.value); };
       bf.addEventListener("change", setBulkValue);
@@ -1061,12 +1168,12 @@
       bindRowActions(c);
       $("fill-missing") && $("fill-missing").addEventListener("change", ev => { fillMissingOnly = ev.target.checked; render(); });
       const inputs = Array.from(c.querySelectorAll("[data-fill]"));
+      const dupInputs = inputs.filter(i => i.dataset.fill === "serialNumber" || i.dataset.fill === "assetTag");
       const dupCheck = inp => {
         const e = findItem(inp.dataset.id);
         const note = inp.parentElement.querySelector("[data-dup]");
         if (!e || !note) return;
-        const sn = trimmed(e.serialNumber).toLowerCase();
-        const dup = !!sn && reg.items.some(x => x !== e && trimmed(x.serialNumber).toLowerCase() === sn);
+        const dup = dupsOf(e, dupMaps())[inp.dataset.fill].length > 0;
         note.hidden = !dup;
         inp.setAttribute("aria-invalid", String(dup));
       };
@@ -1075,7 +1182,7 @@
           const e = findItem(inp.dataset.id);
           if (!e) return;
           setField(e, inp.dataset.fill, inp.value);
-          if (inp.dataset.fill === "serialNumber") dupCheck(inp);
+          if (inp.dataset.fill === "serialNumber" || inp.dataset.fill === "assetTag") dupInputs.forEach(dupCheck);
           save();
         });
         inp.addEventListener("keydown", ev => {
@@ -1085,8 +1192,8 @@
           const nxt = below[below.indexOf(inp) + 1];
           if (nxt) nxt.focus(); else toast("That was the last one.");
         });
-        if (inp.dataset.fill === "serialNumber") dupCheck(inp);
       });
+      dupInputs.forEach(dupCheck);
     }
 
     if (view === "edit") {
@@ -1133,6 +1240,7 @@
           if (["assetTag", "make", "model", "type", "serialNumber"].includes(key)) $("edit-title").textContent = displayName(e);
           updateVisibility(e);
           updateRagPanel(e);
+          updateDupPanel(e);
           updatePrefill();
           save();
         };
@@ -1140,6 +1248,7 @@
       });
       updateVisibility(e);
       updateRagPanel(e);
+      updateDupPanel(e);
     }
 
     if (view === "quick") {
@@ -1203,6 +1312,7 @@
       $("q-start").addEventListener("input", numHint);
       $("btn-quick-add").addEventListener("click", quickAdd);
       $("btn-csv").addEventListener("click", () => $("csv-input").click());
+      $("btn-csv-template").addEventListener("click", downloadCsvTemplate);
     }
 
     if (view === "school") {
