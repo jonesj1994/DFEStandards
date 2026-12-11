@@ -753,11 +753,45 @@
   // Each reason: { level: "Red" | "Amber", code, text }.
   // "Closed" = disposed of or lost, with nothing outstanding: kept for the record.
   // "today" is an ISO date (optional, for testing).
-  function evaluate(e, today) {
+  // Duplicate asset numbers and serial numbers. Two assets sharing one are a
+  // data-entry slip, or one device entered twice. Capital letters and spaces
+  // don't matter, and "N/A", "unknown" and the like are not real numbers.
+  // Disposed of and lost assets count too: a serial number shared with one
+  // that is in use may mean the "disposed" device is still in use.
+  // Returns a Map of asset id -> { assetTag: [other assets], serialNumber: [other assets] },
+  // with an entry only for assets that clash.
+  const PLACEHOLDER = /^(n\/?a|none|nil|unknown|tbc|tba|not recorded|-+|\?+)$/i;
+  const isPlaceholder = v => PLACEHOLDER.test(String(v == null ? "" : v).trim());
+  function duplicates(items) {
+    const keys = ["assetTag", "serialNumber"];
+    const groups = { assetTag: new Map(), serialNumber: new Map() };
+    (items || []).forEach(e => keys.forEach(k => {
+      const v = String(e[k] || "").trim().toLowerCase();
+      if (!v || PLACEHOLDER.test(v)) return;
+      if (!groups[k].has(v)) groups[k].set(v, []);
+      groups[k].get(v).push(e);
+    }));
+    const out = new Map();
+    keys.forEach(k => groups[k].forEach(list => {
+      if (list.length < 2) return;
+      list.forEach(e => {
+        const d = out.get(e.id) || { assetTag: [], serialNumber: [] };
+        d[k] = list.filter(x => x !== e);
+        out.set(e.id, d);
+      });
+    }));
+    return out;
+  }
+
+  // dups: optional, from duplicates(); pass it so the check includes duplicate numbers
+  function evaluate(e, today, dups) {
     const t = today || isoToday();
     const reasons = [];
     const red = (code, text) => reasons.push({ level: "Red", code, text });
     const amber = (code, text) => reasons.push({ level: "Amber", code, text });
+    const dd = dups && dups.get(e.id);
+    if (dd && dd.assetTag.length) amber("dup-asset-number", `Asset number ${String(e.assetTag).trim()} is also used by ${dd.assetTag.length === 1 ? "another asset" : dd.assetTag.length + " other assets"}. Each device needs its own.`);
+    if (dd && dd.serialNumber.length) amber("dup-serial", `Serial number ${String(e.serialNumber).trim()} is also used by ${dd.serialNumber.length === 1 ? "another asset" : dd.serialNumber.length + " other assets"}. Check whether one device has been entered twice.`);
     const done = closed => {
       const rag = reasons.some(r => r.level === "Red") ? "Red" : reasons.length ? "Amber" : closed ? "Closed" : "Green";
       return { rag, reasons };
@@ -915,8 +949,9 @@
   // Counts for the dashboard and home tile
   function summarise(state, today) {
     const out = { total: 0, active: 0, Red: 0, Amber: 0, Green: 0, Closed: 0, attention: 0 };
+    const dups = duplicates(state.items);
     (state.items || []).forEach(e => {
-      const r = evaluate(e, today);
+      const r = evaluate(e, today, dups);
       out.total++;
       out[r.rag]++;
       if (e.status !== ST_DISPOSED && e.status !== ST_LOST) out.active++;
@@ -951,6 +986,7 @@
       `Warranty ends within ${THRESHOLDS.warrantyWarnDays} days, or a lease ends within ${THRESHOLDS.leaseWarnDays} days or has ended.`,
       `Not checked for more than ${THRESHOLDS.auditOverdueMonths} months, never checked, or the review or replacement date has passed.`,
       "No location or assigned person, or no asset number or serial number.",
+      "An asset number or serial number that another asset also has (\"N/A\" and similar are ignored).",
       `Automatic updates not confirmed, or not automatic and not applied in the last ${THRESHOLDS.patchWindowDays} days.`,
       `A firewall or router whose firmware has not been checked in the last ${THRESHOLDS.termlyCheckMonths} months (termly).`,
       "Encryption, malware protection, screen lock, software firewall, central management or the firewall admin page not confirmed.",
@@ -969,6 +1005,6 @@
     TYPES, STATUSES, OWNERSHIP, QUICK_MAX, STARTER_SECTIONS, STARTERS, PREFILL_NOTE, findStarter, starterDetails, MIN_SUPPORT_YEARS, MIN_WARRANTY_YEARS,
     ST_IN_USE, ST_DISPOSED, ST_LOST, ST_RETIRED,
     blankEntry, sanitiseEntry, sanitiseState, emptyState, loadState, matchType, matchStatus,
-    evaluate, summarise, registerReviewDue, ceScope, validDate, isoToday, addDays, addMonths, formatDate, ageText, newId
+    evaluate, duplicates, isPlaceholder, summarise, registerReviewDue, ceScope, validDate, isoToday, addDays, addMonths, formatDate, ageText, newId
   };
 })();

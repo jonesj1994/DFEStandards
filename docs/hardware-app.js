@@ -41,7 +41,8 @@
     ["Below DfE minimum requirements", ["home-edition", "short-support", "short-warranty"]],
     ["Security settings not confirmed", ["encryption-unknown", "malware-unknown", "screen-lock-unknown", "firewall-unknown", "admin-unknown", "not-managed"]],
     ["Checks overdue, or replacement due", ["audit-overdue", "replacement-due"]],
-    ["Missing asset number, serial number or location", ["no-identity", "no-location"]]
+    ["Missing asset number, serial number or location", ["no-identity", "no-location"]],
+    ["Duplicate asset or serial numbers", ["dup-asset-number", "dup-serial"]]
   ];
   const LIST_COLS = [
     ["assetTag", "Asset number"], ["type", "Type"], ["makeModel", "Make and model"], ["where", "Where or who"],
@@ -115,37 +116,18 @@
   // ("N/A", "unknown" and the like are not real serial numbers, so they never make two devices the same)
   const deviceKey = e => {
     const s = String(e.serialNumber || "").trim().toLowerCase();
-    if (s && !PLACEHOLDER.test(s)) return "s|" + s;
+    if (s && !HM.isPlaceholder(s)) return "s|" + s;
     const a = String(e.assetTag || "").trim().toLowerCase();
-    return a && !PLACEHOLDER.test(a) ? "a|" + a : "";
+    return a && !HM.isPlaceholder(a) ? "a|" + a : "";
   };
 
-  // Duplicate asset numbers and serial numbers. A number shared by two assets
-  // is a data-entry slip (or the same device entered twice), so it is flagged
-  // here. It is not one of the Red/Amber/Green checks: no standard asks for it.
-  // "N/A", "unknown" and the like are not real numbers, so they are never flagged.
-  const PLACEHOLDER = /^(n\/?a|none|nil|unknown|tbc|tba|not recorded|-+|\?+)$/i;
-  function dupMaps() {
-    const maps = { assetTag: new Map(), serialNumber: new Map() };
-    reg.items.forEach(e => ["assetTag", "serialNumber"].forEach(k => {
-      const v = trimmed(e[k]).toLowerCase();
-      if (!v || PLACEHOLDER.test(v)) return;
-      if (!maps[k].has(v)) maps[k].set(v, []);
-      maps[k].get(v).push(e);
-    }));
-    return maps;
-  }
-  // The other assets sharing this one's asset number and serial number
-  function dupsOf(e, maps) {
-    const out = { assetTag: [], serialNumber: [] };
-    ["assetTag", "serialNumber"].forEach(k => {
-      const list = maps[k].get(trimmed(e[k]).toLowerCase());
-      if (list && list.length > 1) out[k] = list.filter(x => x !== e);
-    });
-    return out;
-  }
+  // Duplicate asset numbers and serial numbers: one rule, in hardware-data.js, used
+  // for the flags and for the Amber check
+  const NO_DUPS = Object.freeze({ assetTag: [], serialNumber: [] });
+  const dupMaps = () => HM.duplicates(reg.items);
+  const dupsOf = (e, maps) => maps.get(e.id) || NO_DUPS;
   const hasDup = d => d.assetTag.length > 0 || d.serialNumber.length > 0;
-  const dupCount = () => { const m = dupMaps(); return reg.items.filter(e => hasDup(dupsOf(e, m))).length; };
+  const dupCount = () => HM.duplicates(reg.items).size;
 
   // ── Saving ─────────────────────────────────────────────────────────────────
   function saveNow() {
@@ -312,7 +294,8 @@
 
   function viewDashboard() {
     const t = today();
-    const evals = reg.items.map(e => ({ e, r: HM.evaluate(e, t) }));
+    const dm = dupMaps();
+    const evals = reg.items.map(e => ({ e, r: HM.evaluate(e, t, dm) }));
     const counts = { Red: 0, Amber: 0, Green: 0, Closed: 0 };
     evals.forEach(x => counts[x.r.rag]++);
 
@@ -375,7 +358,6 @@
         <a href="#" data-view="guide">How the checks work</a></p>
       ${reviewBanner(t)}
       <div class="dashboard-grid hw-counts">${cards}</div>
-      ${dupNotice()}
       <h3>Needs attention</h3>
       ${lists || `<p class="hw-muted">Nothing needs attention. Keep the register up to date whenever something changes.</p>`}
       <div class="hw-two-col">
@@ -387,13 +369,6 @@
       <div class="card hw-table-wrap"><table class="summary-table"><thead><tr><th scope="col">Operating system or firmware</th><th scope="col">Assets</th><th scope="col">Earliest support end</th></tr></thead><tbody>${osRows || `<tr><td colspan="3">None</td></tr>`}</tbody></table></div>
       ${evidenceBlock()}
     </div>`;
-  }
-
-  function dupNotice() {
-    const n = dupCount();
-    return n ? `<div class="card card-body hw-banner" role="status"><strong>${plural(n, "asset")} share an asset number or serial number with another asset.</strong>
-      Each device should have its own. Check whether one has been entered twice or mistyped.
-      <div class="hw-actions"><a href="#" class="btn btn-secondary btn-sm" data-show-dups>Show them</a></div></div>` : "";
   }
 
   function evidenceBlock() {
@@ -486,9 +461,9 @@
   function filteredRows() {
     const t = today();
     const q = filters.q.trim().toLowerCase();
-    const dm = filters.duplicates ? dupMaps() : null;
-    return reg.items.map(e => ({ e, r: HM.evaluate(e, t) })).filter(({ e, r }) =>
-      (!dm || hasDup(dupsOf(e, dm))) &&
+    const dm = dupMaps();
+    return reg.items.map(e => ({ e, r: HM.evaluate(e, t, dm) })).filter(({ e, r }) =>
+      (!filters.duplicates || hasDup(dupsOf(e, dm))) &&
       (!q || [e.assetTag, e.serialNumber, e.make, e.model, e.site, e.room, e.assignedTo, e.os].join(" ").toLowerCase().includes(q)) &&
       (!filters.type || e.type === filters.type) &&
       (!filters.status || e.status === filters.status) &&
@@ -747,7 +722,7 @@
     const p = $("rag-panel");
     if (!p) return;
     const t = today();
-    const r = HM.evaluate(e, t);
+    const r = HM.evaluate(e, t, dupMaps());
     const items = r.reasons.map(x => `<li>${ragPill(x.level)} ${esc(x.text)}</li>`).join("");
     const age = HM.ageText(e.madeDate || e.purchaseDate, t);
     const info = `<p class="hw-info">Cyber Essentials scope: ${esc(HM.ceScope(e))}${age ? ` · Age: ${esc(age)}` : ""}</p>`;
@@ -1036,11 +1011,11 @@
         if (!add.length) { toast(`Nothing to add from ${file.name}${skipped ? `: ${skipped} already in the register` : ""}.`); return; }
         const n = Math.min(add.length, room);
         // Asset numbers already used (by the register, or earlier in the file) are allowed but flagged
-        const used = new Set(reg.items.map(e => trimmed(e.assetTag).toLowerCase()).filter(t => t && !PLACEHOLDER.test(t)));
+        const used = new Set(reg.items.map(e => trimmed(e.assetTag).toLowerCase()).filter(t => t && !HM.isPlaceholder(t)));
         let clash = 0;
         add.slice(0, n).forEach(e => {
           const t = trimmed(e.assetTag).toLowerCase();
-          if (!t || PLACEHOLDER.test(t)) return;
+          if (!t || HM.isPlaceholder(t)) return;
           if (used.has(t)) clash++; else used.add(t);
         });
         const choice = await ask("Add assets from CSV?", [
@@ -1206,8 +1181,8 @@
         if (kind === "prev") go(navOrder[pos() - 1]);
         else if (kind === "next") go(navOrder[pos() + 1]);
         else {
-          const t = today();
-          const rest = navOrder.slice(pos() + 1).filter(id => { const x = findItem(id); return x && isIncomplete(HM.evaluate(x, t)); });
+          const t = today(), dm = dupMaps();
+          const rest = navOrder.slice(pos() + 1).filter(id => { const x = findItem(id); return x && isIncomplete(HM.evaluate(x, t, dm)); });
           if (rest.length) go(rest[0]); else toast("No more assets after this one have details still to fill in.");
         }
       }));
@@ -1387,8 +1362,9 @@
 
     const header = ["ID"].concat(HM.FIELDS.map(f => f.label), ["Age", "Cyber Essentials scope", "Check", "Reasons"]);
     const rows = [header];
+    const dm = dupMaps();
     reg.items.forEach(e => {
-      const r = HM.evaluate(e, t);
+      const r = HM.evaluate(e, t, dm);
       rows.push([e.id].concat(HM.FIELDS.map(f => cellValue(e[f.key])),
         [HM.ageText(e.madeDate || e.purchaseDate, t), HM.ceScope(e), r.rag, r.reasons.map(x => `${x.level}: ${x.text}`).join("\n")]));
     });
@@ -1398,7 +1374,7 @@
     XLSX.utils.book_append_sheet(wb, wsR, "Register");
 
     const att = [["Asset number", "Type", "Make and model", "Serial number", "Where or who", "Check", "Issue"]];
-    reg.items.forEach(e => HM.evaluate(e, t).reasons.forEach(x => att.push([e.assetTag, e.type, makeModel(e), e.serialNumber, where(e), x.level, x.text])));
+    reg.items.forEach(e => HM.evaluate(e, t, dm).reasons.forEach(x => att.push([e.assetTag, e.type, makeModel(e), e.serialNumber, where(e), x.level, x.text])));
     if (att.length === 1) att.push(["Nothing needs attention."]);
     const wsA = XLSX.utils.aoa_to_sheet(att);
     wsA["!cols"] = [{ wch: 16 }, { wch: 18 }, { wch: 28 }, { wch: 18 }, { wch: 28 }, { wch: 8 }, { wch: 90 }];
